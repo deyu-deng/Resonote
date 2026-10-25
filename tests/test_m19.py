@@ -161,7 +161,14 @@ def test_a_measure_with_one_voice_emits_no_backup():
     measures = re.findall(r"<measure[^>]*>(.*?)</measure>", xml, re.S)
     assert len(measures) == 1
     assert measures[0].count("<backup>") == 0
-    assert measures[0].count("<note>") == 6      # one chord, no padding rests
+    # 12 notes: the whole-bar chord is written as two tied halves, because a
+    # single <type>whole</type> chord is dropped by MuseScore's tablature
+    # importer when a previous measure used several voices. The tie is what
+    # carries the sustain, so the two halves sound as one chord.
+    assert measures[0].count("<note>") == 12
+    assert measures[0].count("<chord/>") == 10      # 6 notes x 2, minus 2 leads
+    assert measures[0].count("<tie type=\"start\"/>") == 6
+    assert measures[0].count("<tie type=\"stop\"/>") == 6
 
 
 def test_backups_only_appear_between_voices_that_are_both_present():

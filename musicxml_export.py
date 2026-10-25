@@ -306,6 +306,18 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
         segments = []
         for start, dur, notes in voice:
             pieces = list(_segments(start, dur))
+            # A chord group that exactly fills a bar would be written as a
+            # single <type>whole</type> chord, and MuseScore's tablature
+            # importer drops it outright when a previous measure used several
+            # voices -- no error, no warning, the measure simply comes out
+            # blank. Two tied halves are the same sustain to a player (the tie
+            # is what carries it) and are read by every importer, so that is
+            # what gets written. Single notes keep their whole type; it is
+            # only the chord group that trips this.
+            if (len(pieces) == 1 and pieces[0][1] == SLOTS_PER_MEASURE
+                    and len(notes) > 1):
+                half = SLOTS_PER_MEASURE // 2
+                pieces = [(start, half), (start + half, half)]
             for i, (g, d) in enumerate(pieces):
                 ties = (["stop"] if i else []) + \
                        (["start"] if i < len(pieces) - 1 else [])
