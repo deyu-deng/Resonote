@@ -10,241 +10,37 @@
   },
   "protocol": {
     "separation": "off -- solo guitar recordings, no vocal/bass stem exists",
-    "onset_tolerance_ms": "max(50, half an eighth at the detected tempo): Resonote quantises to the beat grid by design, so 50 ms would score the grid rather than the transcription",
+    "onset_tolerance_ms": "max(50, half an eighth at the GROUND-TRUTH tempo). Keyed to the predicted tempo instead, a system that detects half the real tempo earns a grid twice as coarse, a tolerance twice as wide, and better scores for being wrong -- measured, that inverted the ranking of a fixed file.",
     "matching": "greedy one-to-one, exact pitch, onset within tolerance",
     "chord_comparison": "both sides normalised to (root pitch class, quality family) -- the vocabularies differ (music21 D#:sus2(7)/1 vs our G#sus2)"
   },
   "backends": {
-    "basic-pitch": {
-      "note": "ONNX asset shipped in the pip package; no download",
-      "rows": [
-        {
-          "gt_notes": 71,
-          "pred_notes": 107,
-          "onset_tol_ms": 120.0,
-          "overall": {
-            "matched": 57,
-            "precision": 0.5327,
-            "recall": 0.8028,
-            "f1": 0.6404,
-            "onset_err_median_ms": 60.7,
-            "string_agreement": 0.1579,
-            "fret_agreement": 0.1579,
-            "fingering_agreement": 0.1579
-          },
-          "melody": {
-            "matched": 57,
-            "precision": 0.6628,
-            "recall": 0.8028,
-            "f1": 0.7261,
-            "onset_err_median_ms": 60.7,
-            "string_agreement": 0.1404,
-            "fret_agreement": 0.1404,
-            "fingering_agreement": 0.1404
-          },
-          "tempo_gt": 129.0,
-          "tempo_pred": 125.0,
-          "key_gt": "Eb:major",
-          "name": "00_BN1-129-Eb_solo",
-          "chord_agreement": 0.0,
-          "beats_gt": 48,
-          "beats_pred": 37
-        },
-        {
-          "gt_notes": 157,
-          "pred_notes": 160,
-          "onset_tol_ms": 115.0,
-          "overall": {
-            "matched": 97,
-            "precision": 0.6062,
-            "recall": 0.6178,
-            "f1": 0.612,
-            "onset_err_median_ms": 57.9,
-            "string_agreement": 0.4742,
-            "fret_agreement": 0.4742,
-            "fingering_agreement": 0.4742
-          },
-          "melody": {
-            "matched": 96,
-            "precision": 0.6761,
-            "recall": 0.6115,
-            "f1": 0.6421,
-            "onset_err_median_ms": 56.0,
-            "string_agreement": 0.4792,
-            "fret_agreement": 0.4792,
-            "fingering_agreement": 0.4792
-          },
-          "tempo_gt": 129.0,
-          "tempo_pred": 130.4,
-          "key_gt": "Eb:major",
-          "name": "03_BN1-129-Eb_comp",
-          "chord_agreement": 0.8444,
-          "beats_gt": 48,
-          "beats_pred": 49
-        },
-        {
-          "gt_notes": 105,
-          "pred_notes": 109,
-          "onset_tol_ms": 155.0,
-          "overall": {
-            "matched": 81,
-            "precision": 0.7431,
-            "recall": 0.7714,
-            "f1": 0.757,
-            "onset_err_median_ms": 68.9,
-            "string_agreement": 0.3333,
-            "fret_agreement": 0.3333,
-            "fingering_agreement": 0.3333
-          },
-          "melody": {
-            "matched": 81,
-            "precision": 0.8617,
-            "recall": 0.7714,
-            "f1": 0.8141,
-            "onset_err_median_ms": 68.9,
-            "string_agreement": 0.3333,
-            "fret_agreement": 0.3333,
-            "fingering_agreement": 0.3333
-          },
-          "tempo_gt": 97.0,
-          "tempo_pred": 96.8,
-          "key_gt": "C:major",
-          "name": "03_Funk1-97-C_solo",
-          "chord_agreement": 0.0667,
-          "beats_gt": 48,
-          "beats_pred": 50
-        },
-        {
-          "gt_notes": 259,
-          "pred_notes": 208,
-          "onset_tol_ms": 105.0,
-          "overall": {
-            "matched": 150,
-            "precision": 0.7212,
-            "recall": 0.5792,
-            "f1": 0.6424,
-            "onset_err_median_ms": 58.4,
-            "string_agreement": 0.5933,
-            "fret_agreement": 0.5933,
-            "fingering_agreement": 0.5933
-          },
-          "melody": {
-            "matched": 144,
-            "precision": 0.8372,
-            "recall": 0.556,
-            "f1": 0.6682,
-            "onset_err_median_ms": 58.4,
-            "string_agreement": 0.5972,
-            "fret_agreement": 0.5972,
-            "fingering_agreement": 0.5972
-          },
-          "tempo_gt": 142.0,
-          "tempo_pred": 142.9,
-          "key_gt": "D:minor",
-          "name": "03_Rock2-142-D_comp",
-          "chord_agreement": 0.8,
-          "beats_gt": 64,
-          "beats_pred": 64
-        },
-        {
-          "gt_notes": 65,
-          "pred_notes": 56,
-          "onset_tol_ms": 150.0,
-          "overall": {
-            "matched": 43,
-            "precision": 0.7679,
-            "recall": 0.6615,
-            "f1": 0.7107,
-            "onset_err_median_ms": 26.4,
-            "string_agreement": 0.1628,
-            "fret_agreement": 0.1628,
-            "fingering_agreement": 0.1628
-          },
-          "melody": {
-            "matched": 43,
-            "precision": 0.8431,
-            "recall": 0.6615,
-            "f1": 0.7414,
-            "onset_err_median_ms": 26.4,
-            "string_agreement": 0.1628,
-            "fret_agreement": 0.1628,
-            "fingering_agreement": 0.1628
-          },
-          "tempo_gt": 200.0,
-          "tempo_pred": 100.0,
-          "key_gt": "B:major",
-          "name": "04_Jazz1-200-B_solo",
-          "chord_agreement": 0.0,
-          "beats_gt": 48,
-          "beats_pred": 25
-        },
-        {
-          "gt_notes": 62,
-          "pred_notes": 79,
-          "onset_tol_ms": 200.0,
-          "overall": {
-            "matched": 57,
-            "precision": 0.7215,
-            "recall": 0.9194,
-            "f1": 0.8085,
-            "onset_err_median_ms": 100.1,
-            "string_agreement": 0.1228,
-            "fret_agreement": 0.1228,
-            "fingering_agreement": 0.1228
-          },
-          "melody": {
-            "matched": 57,
-            "precision": 0.8261,
-            "recall": 0.9194,
-            "f1": 0.8702,
-            "onset_err_median_ms": 100.1,
-            "string_agreement": 0.1228,
-            "fret_agreement": 0.1228,
-            "fingering_agreement": 0.1228
-          },
-          "tempo_gt": 119.0,
-          "tempo_pred": 75.0,
-          "key_gt": "G:major",
-          "name": "05_BN3-119-G_solo",
-          "chord_agreement": 0.1077,
-          "beats_gt": 64,
-          "beats_pred": 34
-        }
-      ],
-      "summary": {
-        "melody_note_f1": 0.7437,
-        "overall_note_f1": 0.6952,
-        "fingering_string_agreement": 0.3074,
-        "chord_agreement": 0.3031,
-        "tempo_within_3pct": 3
-      }
-    },
     "muscriptor-medium": {
       "note": "HF gated weights, MuScriptor/muscriptor-medium (CC BY-NC 4.0); instrument labels feed L5 role assignment; velocity fixed at 100 by the tokenizer",
       "rows": [
         {
           "gt_notes": 71,
           "pred_notes": 81,
-          "onset_tol_ms": 120.0,
+          "onset_tol_ms": 116.3,
           "overall": {
-            "matched": 53,
-            "precision": 0.6543,
-            "recall": 0.7465,
-            "f1": 0.6974,
-            "onset_err_median_ms": 60.2,
-            "string_agreement": 0.1698,
-            "fret_agreement": 0.1698,
-            "fingering_agreement": 0.1698
+            "matched": 52,
+            "precision": 0.642,
+            "recall": 0.7324,
+            "f1": 0.6842,
+            "onset_err_median_ms": 57.0,
+            "string_agreement": 0.1731,
+            "fret_agreement": 0.1731,
+            "fingering_agreement": 0.1731
           },
           "melody": {
-            "matched": 53,
-            "precision": 0.8548,
-            "recall": 0.7465,
-            "f1": 0.797,
-            "onset_err_median_ms": 60.2,
-            "string_agreement": 0.1509,
-            "fret_agreement": 0.1509,
-            "fingering_agreement": 0.1509
+            "matched": 52,
+            "precision": 0.8387,
+            "recall": 0.7324,
+            "f1": 0.782,
+            "onset_err_median_ms": 57.0,
+            "string_agreement": 0.1538,
+            "fret_agreement": 0.1538,
+            "fingering_agreement": 0.1538
           },
           "tempo_gt": 129.0,
           "tempo_pred": 125.0,
@@ -258,26 +54,26 @@
         {
           "gt_notes": 157,
           "pred_notes": 190,
-          "onset_tol_ms": 115.0,
+          "onset_tol_ms": 116.3,
           "overall": {
-            "matched": 140,
-            "precision": 0.7368,
-            "recall": 0.8917,
-            "f1": 0.8069,
-            "onset_err_median_ms": 39.1,
-            "string_agreement": 0.3,
-            "fret_agreement": 0.3,
-            "fingering_agreement": 0.3
+            "matched": 141,
+            "precision": 0.7421,
+            "recall": 0.8981,
+            "f1": 0.8127,
+            "onset_err_median_ms": 40.5,
+            "string_agreement": 0.2979,
+            "fret_agreement": 0.2979,
+            "fingering_agreement": 0.2979
           },
           "melody": {
-            "matched": 138,
-            "precision": 0.7931,
-            "recall": 0.879,
-            "f1": 0.8338,
-            "onset_err_median_ms": 40.6,
-            "string_agreement": 0.3116,
-            "fret_agreement": 0.3116,
-            "fingering_agreement": 0.3116
+            "matched": 139,
+            "precision": 0.7989,
+            "recall": 0.8854,
+            "f1": 0.8399,
+            "onset_err_median_ms": 40.7,
+            "string_agreement": 0.3094,
+            "fret_agreement": 0.3094,
+            "fingering_agreement": 0.3094
           },
           "tempo_gt": 129.0,
           "tempo_pred": 130.4,
@@ -291,7 +87,7 @@
         {
           "gt_notes": 105,
           "pred_notes": 119,
-          "onset_tol_ms": 155.0,
+          "onset_tol_ms": 154.6,
           "overall": {
             "matched": 85,
             "precision": 0.7143,
@@ -324,7 +120,7 @@
         {
           "gt_notes": 259,
           "pred_notes": 252,
-          "onset_tol_ms": 105.0,
+          "onset_tol_ms": 105.6,
           "overall": {
             "matched": 120,
             "precision": 0.4762,
@@ -357,26 +153,26 @@
         {
           "gt_notes": 65,
           "pred_notes": 77,
-          "onset_tol_ms": 150.0,
+          "onset_tol_ms": 75.0,
           "overall": {
-            "matched": 55,
-            "precision": 0.7143,
-            "recall": 0.8462,
-            "f1": 0.7746,
-            "onset_err_median_ms": 32.5,
-            "string_agreement": 0.2,
-            "fret_agreement": 0.2,
-            "fingering_agreement": 0.2
+            "matched": 34,
+            "precision": 0.4416,
+            "recall": 0.5231,
+            "f1": 0.4789,
+            "onset_err_median_ms": 19.9,
+            "string_agreement": 0.2059,
+            "fret_agreement": 0.2059,
+            "fingering_agreement": 0.2059
           },
           "melody": {
-            "matched": 53,
-            "precision": 0.803,
-            "recall": 0.8154,
-            "f1": 0.8092,
-            "onset_err_median_ms": 32.5,
-            "string_agreement": 0.1698,
-            "fret_agreement": 0.1698,
-            "fingering_agreement": 0.1698
+            "matched": 32,
+            "precision": 0.4848,
+            "recall": 0.4923,
+            "f1": 0.4885,
+            "onset_err_median_ms": 19.9,
+            "string_agreement": 0.1562,
+            "fret_agreement": 0.1562,
+            "fingering_agreement": 0.1562
           },
           "tempo_gt": 200.0,
           "tempo_pred": 100.0,
@@ -389,51 +185,262 @@
         },
         {
           "gt_notes": 62,
-          "pred_notes": 81,
-          "onset_tol_ms": 200.0,
+          "pred_notes": 108,
+          "onset_tol_ms": 126.1,
           "overall": {
-            "matched": 59,
-            "precision": 0.7284,
-            "recall": 0.9516,
-            "f1": 0.8252,
-            "onset_err_median_ms": 110.6,
-            "string_agreement": 0.1017,
-            "fret_agreement": 0.1017,
-            "fingering_agreement": 0.1017
+            "matched": 54,
+            "precision": 0.5,
+            "recall": 0.871,
+            "f1": 0.6353,
+            "onset_err_median_ms": 54.3,
+            "string_agreement": 0.037,
+            "fret_agreement": 0.037,
+            "fingering_agreement": 0.037
           },
           "melody": {
-            "matched": 58,
-            "precision": 0.8286,
-            "recall": 0.9355,
-            "f1": 0.8788,
-            "onset_err_median_ms": 113.5,
-            "string_agreement": 0.0862,
-            "fret_agreement": 0.0862,
-            "fingering_agreement": 0.0862
+            "matched": 54,
+            "precision": 0.7826,
+            "recall": 0.871,
+            "f1": 0.8244,
+            "onset_err_median_ms": 54.3,
+            "string_agreement": 0.037,
+            "fret_agreement": 0.037,
+            "fingering_agreement": 0.037
           },
           "tempo_gt": 119.0,
-          "tempo_pred": 75.0,
+          "tempo_pred": 120.0,
           "key_gt": "G:major",
           "name": "05_BN3-119-G_solo",
           "amt": "muscriptor",
-          "chord_agreement": 0.1077,
+          "chord_agreement": 0.0615,
           "beats_gt": 64,
-          "beats_pred": 34
+          "beats_pred": 63
         }
       ],
       "summary": {
-        "melody_note_f1": 0.7687,
-        "overall_note_f1": 0.7221,
-        "fingering_string_agreement": 0.3138,
-        "chord_agreement": 0.3255,
-        "tempo_within_3pct": 3
+        "melody_note_f1": 0.7047,
+        "overall_note_f1": 0.64,
+        "fingering_string_agreement": 0.3042,
+        "chord_agreement": 0.3178,
+        "tempo_within_3pct": 4
+      }
+    },
+    "basic-pitch": {
+      "note": "ONNX asset shipped in the pip package; no download",
+      "rows": [
+        {
+          "gt_notes": 71,
+          "pred_notes": 107,
+          "onset_tol_ms": 116.3,
+          "overall": {
+            "matched": 54,
+            "precision": 0.5047,
+            "recall": 0.7606,
+            "f1": 0.6067,
+            "onset_err_median_ms": 57.0,
+            "string_agreement": 0.1667,
+            "fret_agreement": 0.1667,
+            "fingering_agreement": 0.1667
+          },
+          "melody": {
+            "matched": 54,
+            "precision": 0.6279,
+            "recall": 0.7606,
+            "f1": 0.6879,
+            "onset_err_median_ms": 57.0,
+            "string_agreement": 0.1481,
+            "fret_agreement": 0.1481,
+            "fingering_agreement": 0.1481
+          },
+          "tempo_gt": 129.0,
+          "tempo_pred": 125.0,
+          "key_gt": "Eb:major",
+          "name": "00_BN1-129-Eb_solo",
+          "amt": "basic-pitch",
+          "chord_agreement": 0.0,
+          "beats_gt": 48,
+          "beats_pred": 37
+        },
+        {
+          "gt_notes": 157,
+          "pred_notes": 160,
+          "onset_tol_ms": 116.3,
+          "overall": {
+            "matched": 98,
+            "precision": 0.6125,
+            "recall": 0.6242,
+            "f1": 0.6183,
+            "onset_err_median_ms": 58.3,
+            "string_agreement": 0.4694,
+            "fret_agreement": 0.4694,
+            "fingering_agreement": 0.4694
+          },
+          "melody": {
+            "matched": 97,
+            "precision": 0.6831,
+            "recall": 0.6178,
+            "f1": 0.6488,
+            "onset_err_median_ms": 57.9,
+            "string_agreement": 0.4742,
+            "fret_agreement": 0.4742,
+            "fingering_agreement": 0.4742
+          },
+          "tempo_gt": 129.0,
+          "tempo_pred": 130.4,
+          "key_gt": "Eb:major",
+          "name": "03_BN1-129-Eb_comp",
+          "amt": "basic-pitch",
+          "chord_agreement": 0.8444,
+          "beats_gt": 48,
+          "beats_pred": 49
+        },
+        {
+          "gt_notes": 105,
+          "pred_notes": 109,
+          "onset_tol_ms": 154.6,
+          "overall": {
+            "matched": 81,
+            "precision": 0.7431,
+            "recall": 0.7714,
+            "f1": 0.757,
+            "onset_err_median_ms": 68.9,
+            "string_agreement": 0.3333,
+            "fret_agreement": 0.3333,
+            "fingering_agreement": 0.3333
+          },
+          "melody": {
+            "matched": 81,
+            "precision": 0.8617,
+            "recall": 0.7714,
+            "f1": 0.8141,
+            "onset_err_median_ms": 68.9,
+            "string_agreement": 0.3333,
+            "fret_agreement": 0.3333,
+            "fingering_agreement": 0.3333
+          },
+          "tempo_gt": 97.0,
+          "tempo_pred": 96.8,
+          "key_gt": "C:major",
+          "name": "03_Funk1-97-C_solo",
+          "amt": "basic-pitch",
+          "chord_agreement": 0.0667,
+          "beats_gt": 48,
+          "beats_pred": 50
+        },
+        {
+          "gt_notes": 259,
+          "pred_notes": 208,
+          "onset_tol_ms": 105.6,
+          "overall": {
+            "matched": 151,
+            "precision": 0.726,
+            "recall": 0.583,
+            "f1": 0.6467,
+            "onset_err_median_ms": 58.7,
+            "string_agreement": 0.5894,
+            "fret_agreement": 0.5894,
+            "fingering_agreement": 0.5894
+          },
+          "melody": {
+            "matched": 145,
+            "precision": 0.843,
+            "recall": 0.5598,
+            "f1": 0.6729,
+            "onset_err_median_ms": 58.7,
+            "string_agreement": 0.5931,
+            "fret_agreement": 0.5931,
+            "fingering_agreement": 0.5931
+          },
+          "tempo_gt": 142.0,
+          "tempo_pred": 142.9,
+          "key_gt": "D:minor",
+          "name": "03_Rock2-142-D_comp",
+          "amt": "basic-pitch",
+          "chord_agreement": 0.8,
+          "beats_gt": 64,
+          "beats_pred": 64
+        },
+        {
+          "gt_notes": 65,
+          "pred_notes": 56,
+          "onset_tol_ms": 75.0,
+          "overall": {
+            "matched": 31,
+            "precision": 0.5536,
+            "recall": 0.4769,
+            "f1": 0.5124,
+            "onset_err_median_ms": 19.4,
+            "string_agreement": 0.0968,
+            "fret_agreement": 0.0968,
+            "fingering_agreement": 0.0968
+          },
+          "melody": {
+            "matched": 31,
+            "precision": 0.6078,
+            "recall": 0.4769,
+            "f1": 0.5345,
+            "onset_err_median_ms": 19.4,
+            "string_agreement": 0.0968,
+            "fret_agreement": 0.0968,
+            "fingering_agreement": 0.0968
+          },
+          "tempo_gt": 200.0,
+          "tempo_pred": 100.0,
+          "key_gt": "B:major",
+          "name": "04_Jazz1-200-B_solo",
+          "amt": "basic-pitch",
+          "chord_agreement": 0.0,
+          "beats_gt": 48,
+          "beats_pred": 25
+        },
+        {
+          "gt_notes": 62,
+          "pred_notes": 105,
+          "onset_tol_ms": 126.1,
+          "overall": {
+            "matched": 53,
+            "precision": 0.5048,
+            "recall": 0.8548,
+            "f1": 0.6347,
+            "onset_err_median_ms": 49.9,
+            "string_agreement": 0.0566,
+            "fret_agreement": 0.0566,
+            "fingering_agreement": 0.0566
+          },
+          "melody": {
+            "matched": 53,
+            "precision": 0.7681,
+            "recall": 0.8548,
+            "f1": 0.8092,
+            "onset_err_median_ms": 49.9,
+            "string_agreement": 0.0566,
+            "fret_agreement": 0.0566,
+            "fingering_agreement": 0.0566
+          },
+          "tempo_gt": 119.0,
+          "tempo_pred": 120.0,
+          "key_gt": "G:major",
+          "name": "05_BN3-119-G_solo",
+          "amt": "basic-pitch",
+          "chord_agreement": 0.1077,
+          "beats_gt": 64,
+          "beats_pred": 63
+        }
+      ],
+      "summary": {
+        "melody_note_f1": 0.6946,
+        "overall_note_f1": 0.6293,
+        "fingering_string_agreement": 0.2854,
+        "chord_agreement": 0.3031,
+        "tempo_within_3pct": 4
       }
     }
   },
   "findings": [
-    "MuScriptor-medium is the better transcription on 5 of 6 files: melody note F1 0.769 vs 0.744, overall 0.722 vs 0.695, chord agreement 0.326 vs 0.303. The one regression is 03_Rock2-142-D_comp (0.642 -> 0.470) -- dense rock polyphony is a documented weakness of the released models.",
-    "fingering string agreement ~0.31 under BOTH backends: the gap is in L6 (our DP), not L3. The DP puts the right pitch on the wrong string about 70% of the time.",
-    "tempo: 2 of 6 files badly wrong under both backends (04_Jazz1-200-B at exactly half, 05_BN3-119-G at 75 vs 119). The JAMS beat_position timestamps confirm the ground truth, so this is a beats.py integration bug, not a labelling error.",
-    "chord agreement is good on comping files (0.91 with MuScriptor) and ~0 on solo files: the chord timeline is derived from the transcription, and a monophonic solo gives it little to work with."
+    "MuScriptor-medium leads on every aggregate: melody note F1 0.705 vs 0.695, overall 0.640 vs 0.629, fingering 0.304 vs 0.285, chord 0.318 vs 0.303. It wins 3 of 6 files outright and loses 03_Rock2 badly (0.470 vs 0.647) -- dense rock polyphony is a documented weakness of the released models.",
+    "fingering string agreement stays ~0.29-0.30 under BOTH backends and under both a repaired and an unrepaired beat grid: the gap is in L6 (our DP), not L3 or L4. The DP puts the right pitch on the wrong string about 70% of the time.",
+    "tempo: one of the two original failures is fixed. 05_BN3-119-G was detected at 75 BPM with a grid that dropped half the beats (IQR/median 0.60); the repair rebuilds it at 120.0 vs a ground truth of 119, and at a FIXED tolerance its note F1 goes 0.462 -> 0.619 (+15.7) with onset error 79.5 -> 54.3 ms.",
+    "tempo: 04_Jazz1-200-B is still detected at exactly half (100 vs 200), and that one is NOT reliably fixable from audio alone -- its beat grid is regular, so nothing internal betrays the error, and the midpoint-onset test that would catch it also fires on correctly-tracked comping files (ratio 1.00 and 0.81 on two files whose tempo was right). Its note placement is nonetheless good (median onset error 19.9 ms); what is wrong is the notation, so the score is written at twice the bar length.",
+    "chord agreement is good on comping files (0.911) and ~0 on solo files: the chord timeline is derived from the transcription, and a monophonic solo gives it little to work with."
   ]
 }

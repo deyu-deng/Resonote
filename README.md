@@ -5,7 +5,7 @@
 - **输入**：mp3/wav 音频、MIDI、Guitar Pro 3/4/5（.gp3/.gp4/.gp5/.gtp）、ASCII 文本谱（.txt/.tab）
 - **输出**：`.gp5`（编辑）、`.musicxml`（标准交换）、MIDI、WAV 试听、HTML 预览、PDF（出版级）
 - **核心思路**：好谱子是**减法**——分离出主旋律 + 低音支撑 + 少量和声点缀，而不是复刻整曲音频
-- 测试：**249 个**（`pytest tests/`）——Windows 端实测全绿
+- 测试：**261 个**（`pytest tests/`）——Windows 端实测全绿
 - **eval**：`experiments/eval_guitarset.py` 拿 GuitarSet（CC BY 4.0，真实木吉他 + 每音的弦/品标注）打真实分，基线见 `experiments/guitarset_baseline.json`
 
 ---
@@ -148,7 +148,7 @@ LLM edit: drop harmony = 1.06（为了突出主旋律，和声应点缀少而精
 
 ```bash
 # 1. 全量测试
-$PY -m pytest tests/ -q                         # 249 个
+$PY -m pytest tests/ -q                         # 261 个
 
 # 2. 可弹性核验（同时音数 / 品位跨度——人手只有 4-5 品）
 $PY experiments/verify_playability.py [产物.gp5]   # 默认取 runs/ 下最新
@@ -182,17 +182,19 @@ $PY experiments/eval_guitarset.py 00_BN1-129-Eb_solo --json out.json
 ```
 
 `fixtures/` 整体 gitignore（混有版权图片），基线数字与下载方式记在
-`experiments/guitarset_baseline.json`。**当前基线（2026-10-25，GuitarSet 6 文件）**：
+`experiments/guitarset_baseline.json`。**当前基线（2026-10-25，GuitarSet 6 文件，容差按 GT tempo 定）**：
 
 | 指标 | basic-pitch | **MuScriptor medium**（现默认） |
 |---|---|---|
-| 旋律 note F1 | 0.744 | **0.769** |
-| 整体 note F1 | 0.695 | **0.722** |
-| 和弦标签一致率 | 0.303 | **0.326**（comp 文件 0.91） |
-| 指法 string 一致率 | 0.307 | 0.314 |
-| tempo ±3% 内 | 3/6 | 3/6 |
+| 旋律 note F1 | 0.695 | **0.705** |
+| 整体 note F1 | 0.629 | **0.640** |
+| 和弦标签一致率 | 0.303 | **0.318**（comp 文件 0.91） |
+| 指法 string 一致率 | 0.285 | 0.304 |
+| tempo ±3% 内 | 4/6 | 4/6 |
 
-**要点**：① 指法一致率在两个后端下都是 ~0.31——差距在 L6（我们的 DP）不在 L3，是下一个主攻点；② tempo 两个后端下都错 2/6（JAMS 拍点时间戳已确认真值无误，是 `beats.py` 集成 bug）；③ 唯一回退是 03_Rock2（0.642→0.470），密集摇滚复调是 MuScriptor 已知弱点。
+**要点**：① 指法一致率在两个后端、修复前后都是 ~0.29-0.30——差距在 L6（我们的 DP）不在 L3/L4；② tempo 已从 3/6 修到 **4/6**：网格破损的文件（05_BN3，检出 75、真值 119、丢了一半拍）由 `beats._base_period()` 重建到 120.0，**固定容差下 note F1 0.462→0.619（+15.7）**；③ 04_Jazz1 的整数倍半速**修不了**——它的网格本身是规整的，声学上无从判别，强行判定会误伤两个原本正确的 comp 文件；④ 唯一明显回退是 03_Rock2（0.470 vs basic-pitch 0.647），密集摇滚复调是 MuScriptor 已知弱点。
+
+**容差为什么按 GT tempo 定**：按预测 tempo 定的话，把速度听成一半的系统会得到粗一倍的网格、宽一倍的容差，于是**因为错而得分更高**——实测这会让同一文件的前后对比结论反转。
 
 合格的《Melody》基线（分离开启）：1160 音 / 104 小节、同时最多 **4** 音（=拨弦上限）、
 品位跨度平均 **3.8**、超 5 品占比 19%、0 空拍、0 同弦冲突；GP5 与 MusicXML 两条
@@ -241,7 +243,7 @@ importers.py      GP3/4/5 + ASCII 文本谱导入
 models.py         Note / PlacedNote / Technique / STANDARD_TUNING / tuning_labels
 web_server.py     Web 后端
 web/              前端（alphaTab 渲染）
-tests/            249 个测试（test_m1..m19 编号按里程碑）
+tests/            261 个测试（test_m1..m20 编号按里程碑）
 experiments/      OMR 原型 / GP7 转换 / 可弹性核验 / 节拍对照 bench_beats.py /
                   **eval_guitarset.py（Ground Truth 评分器）+ guitarset_baseline.json** /
                   两进程分离流程 / zip_range_fetch.py（按区间取远端 ZIP 成员）
@@ -255,7 +257,7 @@ runs/             每次跑出来的产物按日期归档（gitignore），仓�
 
 ## 8. 当前状态与待办
 
-**已完成里程碑**：M1-M19（详见 tests/ 编号）。最近：**M19 PDF 改为从 MusicXML 排版**（修掉「PDF 是五线谱不是六线谱」：`main._musicxml_for_engraving()` + `musicxml_export` 补 `<backup>` + 纯休止声部不写）、**M18 指弹技法渲染通路**（`technique.py` + GP5 `NoteEffect` + MusicXML `<technical>`）、**MuseScore 兼做试听渲染器**（PDF/WAV 一个工具）、**GuitarSet Ground Truth eval**（`experiments/eval_guitarset.py`）。
+**已完成里程碑**：M1-M20（详见 tests/ 编号）。最近：**M20 拍点网格修复**（`beats._base_period` 从 IBI 整数倍结构恢复周期，破损网格重建，12 测试）、**M19 PDF 改为从 MusicXML 排版**（修掉「PDF 是五线谱不是六线谱」：`main._musicxml_for_engraving()` + `musicxml_export` 补 `<backup>` + 纯休止声部不写）、**M18 指弹技法渲染通路**（`technique.py` + GP5 `NoteEffect` + MusicXML `<technical>`）、**MuseScore 兼做试听渲染器**（PDF/WAV 一个工具）、**GuitarSet Ground Truth eval**（`experiments/eval_guitarset.py`）。
 
 **本机已装好的外部工具**（都不经 brew：brew 6.0.9 比 tap/bottle 元数据旧）：
 
@@ -286,7 +288,7 @@ git config --global --unset http.proxy && git config --global --unset https.prox
 | 优先级 | 事项 | 说明 |
 |---|---|---|
 | **P0** | **eval 集已建（GuitarSet）** | ✅ `experiments/eval_guitarset.py` + `guitarset_baseline.json`。**基线：旋律 F1 0.744 / 指法 string 一致率 0.307 / 和弦 0.303 / tempo 6 错 2**。仍缺中文流行曲的权威谱（版权原因拿不到），GuitarSet 是古典/爵士/放克风格的练习曲，风格覆盖不全 |
-| **P1** | **修 beat_this 的 tempo bug** | eval 实测 6 个文件错 2 个：`04_Jazz1-200-B` 检出 100（正好半速）、`05_BN3-119-G` 检出 75（真值 119）。JAMS `beat_position` 时间戳已确认真值无误 → 是 `beats.py` 的集成问题，不是标注问题。半速错误说明拍点流漏了一半，需要做倍频/半频校正 |
+| **P1** | ✅ **tempo：网格破损已修，整数倍半速判定为不可修** | 6 错 2 → **4/6 正确**。`05_BN3` 根因是 beat_this **丢了一半拍**（IBI 0.26-2.34，IQR/中位 0.60），`beats._base_period()` 按自身 IBI 的整数倍结构重建到 120.0（真值 119），固定容差下 note F1 0.462→0.619。**`04_Jazz1` 的 2× 半速判定为不可修**：网格规整 ⇒ 无内部证据；中点 onset 强度判据会误伤两个本来正确的 comp 文件（比值 1.00/0.81）。它音符落点其实很好（中位误差 19.9ms），错的只是记谱（小节长度翻倍） |
 | **P2** | **修指法选弦（最大短板）** | string 一致率 0.307 意味着音高对但弦选错约 70%。示例：GT 把 57/58 放在低把位跨弦，我们的 DP 全塞在 5 弦 12-13 品。这是「指法舒服」四项里唯一能量化的，也是差距最大的 |
 | P3 | ✅ **L3 已升级 MuScriptor medium** | 旋律 F1 0.744→0.769，overall 0.695→0.722，和弦 0.303→0.326；乐器标签让 L5 角色分配在真实歌曲上生效。`auto` 现在优先 MuScriptor，未安装/未授权时打印提示并降级 basic-pitch。注意：CC BY-NC-4.0 非商业、tokenizer 丢 velocity（固定 100） |
 | P4 | L4 和弦换 madmom 源码装 | solo 文件上一致率 ~0：和弦时间线是从转写音符反推的，单音旋律给不了它信息 |

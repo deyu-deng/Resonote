@@ -192,6 +192,11 @@ def grid_tolerance(tempo: float) -> float:
     ~58 ms and already exceeds the 50 ms strict window. Scoring at 50 ms would
     measure the grid, not the transcription; both numbers are reported so the
     difference stays visible.
+
+    ``tempo`` must be the GROUND TRUTH tempo, never the predicted one. Keyed to
+    the prediction, a system that detects half the real tempo gets a grid twice
+    as coarse, a tolerance twice as wide, and better scores for being wrong --
+    measured, that inverted the ranking of a fixed file.
     """
     if not tempo or tempo <= 0:
         return ONSET_TOL
@@ -213,7 +218,9 @@ def score_file(gt, placed, tempo_pred, analysis=None):
                  "role": p.role} for p in placed]
     pred_mel = [p for p in pred_all if p["role"] == "melody"]
 
-    tol = grid_tolerance(tempo_pred)
+    # tolerance from the ANNOTATED tempo, so every backend and every version is
+    # scored against the same window (see grid_tolerance)
+    tol = grid_tolerance(gt["tempo"])
     out = {"gt_notes": len(gt_notes), "pred_notes": len(pred_all),
            "onset_tol_ms": round(tol * 1000, 1)}
 
