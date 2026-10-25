@@ -118,10 +118,9 @@ class TestMusicXmlExport(unittest.TestCase):
 
     def test_diverging_timelines_open_a_second_voice(self):
         # a bass ringing 2 beats while the melody moves underneath cannot share
-        # a voice (that is what needed <backup>), and must not be cut short
+        # a voice, and must not be cut short
         placed = [pn(0.0, 2.0, 6, 0, "bass"), pn(1.0, 0.5, 1, 0, "melody")]
         root = _root(placed, tempo=120.0)
-        self.assertIsNone(root.find(".//backup"))
         self.assertIsNone(root.find(".//forward"))
         voiced = {}
         for n in root.find("./part/measure").findall("note"):
@@ -130,19 +129,30 @@ class TestMusicXmlExport(unittest.TestCase):
         self.assertEqual(len(voiced), 2, "expected exactly two voices")
         self.assertTrue(all(v for v in voiced.values()))
 
-    def test_ringing_note_needs_no_backup(self):
-        # bass rings 2 beats while the melody enters one beat later. Written
-        # as one voice this needs <backup>, which alphaTab refuses to read
-        # ("cannot fill new beats into already filled area of voice"); as one
-        # voice per string both timelines are linear.
+    def test_a_second_voice_is_preceded_by_a_backup(self):
+        """MusicXML voices are simultaneous, not sequential. Without a
+        <backup> the second voice starts where the first ended, so the
+        measure's durations sum to N x its length -- invalid, and the readers
+        disagree about how lenient to be. The backup must rewind a whole bar."""
+        placed = [pn(0.0, 2.0, 6, 0, "bass"), pn(1.0, 0.5, 1, 0, "melody")]
+        root = _root(placed, tempo=120.0)
+        backups = root.findall("./part/measure/backup")
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].find("duration").text, "8")
+
+    def test_ringing_note_needs_no_forward(self):
+        # bass rings 2 beats while the melody enters one beat later: two linear
+        # timelines, no <forward> needed to skip ahead inside a voice
         placed = [pn(0.0, 2.0, 6, 0, "bass"), pn(1.0, 1.0, 1, 0, "melody")]
         root = _root(placed)
-        self.assertIsNone(root.find(".//backup"))
         self.assertIsNone(root.find(".//forward"))
 
     def test_every_voice_fills_its_measure_exactly(self):
-        # readers key layout off voice coverage, so each voice in each measure
-        # must add up to the bar length and never overlap itself
+        # readers key layout off voice coverage, so each voice that IS present
+        # in a measure must add up to the bar length and never overlap itself.
+        # A voice silent for the whole measure is simply absent -- writing a
+        # whole rest for it, and the <backup> that must precede it, is what
+        # made engravers refuse the file outright.
         placed = [pn(0.0, 2.0, 6, 0, "bass"), pn(1.0, 0.5, 3, 5, "harmony"),
                   pn(1.6, 0.5, 1, 0, "melody"), pn(6.0, 3.0, 5, 3, "bass")]
         root = _root(placed, tempo=120.0)
@@ -152,20 +162,21 @@ class TestMusicXmlExport(unittest.TestCase):
             for n in measure.findall("note"):
                 per_voice.setdefault(n.find("voice").text, 0)
                 per_voice[n.find("voice").text] += int(n.find("duration").text)
-            self.assertTrue(per_voice, f"measure {measure.get('number')} empty")
             for voice, total in per_voice.items():
                 self.assertEqual(total, 8,
                                  f"m{measure.get('number')} v{voice} = {total}")
             filled += 1
         self.assertEqual(filled, 5)
 
-    def test_empty_measures_get_a_single_rest(self):
-        # a bar with nothing in it must not emit an empty voice per string
+    def test_a_wholly_silent_measure_carries_no_voices(self):
+        """A bar where every voice is silent is an implicit whole rest in
+        MusicXML, so it needs no notes at all -- and no <backup> to reach
+        them. Emitting both is what MuseScore refused to render."""
         placed = [pn(0.0, 0.5, 1, 0), pn(6.0, 0.5, 4, 2)]
         root = _root(placed, tempo=120.0)
         bar2 = root.findall("./part/measure")[1]
-        self.assertEqual(len(bar2.findall("note")), 1)
-        self.assertIsNotNone(bar2.find("note/rest"))
+        self.assertEqual(bar2.findall("note"), [])
+        self.assertEqual(bar2.findall("backup"), [])
 
     def test_measures_fill_with_rests(self):
         # one note in measure 1, nothing else -> the rest of the bar is rests

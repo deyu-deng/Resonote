@@ -5,7 +5,7 @@
 - **输入**：mp3/wav 音频、MIDI、Guitar Pro 3/4/5（.gp3/.gp4/.gp5/.gtp）、ASCII 文本谱（.txt/.tab）
 - **输出**：`.gp5`（编辑）、`.musicxml`（标准交换）、MIDI、WAV 试听、HTML 预览、PDF（出版级）
 - **核心思路**：好谱子是**减法**——分离出主旋律 + 低音支撑 + 少量和声点缀，而不是复刻整曲音频
-- 测试：**238 个**（`pytest tests/`）——Windows 端实测全绿
+- 测试：**249 个**（`pytest tests/`）——Windows 端实测全绿
 - **eval**：`experiments/eval_guitarset.py` 拿 GuitarSet（CC BY 4.0，真实木吉他 + 每音的弦/品标注）打真实分，基线见 `experiments/guitarset_baseline.json`
 
 ---
@@ -148,7 +148,7 @@ LLM edit: drop harmony = 1.06（为了突出主旋律，和声应点缀少而精
 
 ```bash
 # 1. 全量测试
-$PY -m pytest tests/ -q                         # 206 个
+$PY -m pytest tests/ -q                         # 249 个
 
 # 2. 可弹性核验（同时音数 / 品位跨度——人手只有 4-5 品）
 $PY experiments/verify_playability.py [产物.gp5]   # 默认取 runs/ 下最新
@@ -209,8 +209,9 @@ $PY experiments/eval_guitarset.py 00_BN1-129-Eb_solo --json out.json
 8. **密钥只在 `.env`**（已 gitignore）。提交前 `git diff --cached | grep -i key` 自查。
 9. **`fixtures/` 整体 gitignore**：真实谱子有版权，绝不进公开仓库。
 10. 沙箱/CI 环境：后台跑 basic_pitch 可能被杀（沙箱删除钩子无法确认），**长任务用前台**；exit 137 既可能是内存也可能是死循环，先查循环。
-11. **MusicXML 一律「每弦一 voice」，不要回到单 voice + `<backup>`**。一根弦不可能同时发两音，所以每根弦就是一条线性时间线；单 voice 交织写法会被 alphaTab 直接拒绝（`Unsupported forward/backup detected`，实测 92 处），排版器也会错置。声部号**恒等于弦号**且全曲稳定——按「本小节第几个活跃弦」编号会让延音链跨声部断裂。
+11. **MusicXML 多声部必须配 `<backup>`，且纯休止的声部不写。** MusicXML 的 voice 是**同时**的不是顺序的：不写 `<backup>` 时第二个 voice 从第一个结束的地方开始，一个小节时长变成 N 倍（非法，实测 43-50 而非 8）。而**为纯休止声部补的那个 `<backup>` 本身也是坑**——MuseScore 会对「最后一小节只有 voice 1、前面小节有多个声部」的文件**静默产出空白那一小节**（PDF 生成了、退出码 0、无报错）。规则：① 有声部内容的 voice 之间写 `<backup><duration>8</duration></backup>`；② 整个小节都静音的 voice 直接不写（MusicXML 里静音就是静音，无需读者猜测）。alphaTab 对 `<backup>` 支持有限，但我们产品路径读 GP5/PDF，只有 `experiments/verify_musicxml.mjs` 走 MusicXML。
 12. **`<duration>` 与 `<type>` 必须自洽**：5 个八分音符不是一个符值，得写成「二分 + 连八分」。读者按 `<type>` 排版、按 `<duration>` 计时，两者不一致时该声部后续全部漂移。小节线处同理——用 `<tie>`/`<tied>` 续写，别切断（切断=把持续音重新拨响）。
+13. **`--pdf` 从 MusicXML 排版，不从 GP5。** 两者描述同一份编配，但只有 MusicXML 用 MuseScore 认的方式声明了谱表类型（`<clef><sign>TAB</sign>` + `<staff-lines>6</staff-lines>` + 6 条 `<staff-tuning>`）。喂 GP5 会得到一份**完全正确的五线谱**——pyguitarpro 确实写了 `TrackSettings.tablature`，而 MuseScore 的 GP5 导入器忽略它——**没有任何报错，但出来的不是六线谱**。这是 2026-10-25 用户「还是没有六线谱 PDF」的根因。
 
 ---
 
@@ -228,7 +229,7 @@ arrangement.py    L5 编曲 + 判断层（rules/llm/file 三后端）+ load_env_
 arrange.py        L6 指法 + enforce_playability
 quantize.py       L7 量化
 gp_export.py      L8 GP5 导出（含技法 NoteEffect）
-musicxml_export.py L8 MusicXML 导出（含 <technical> 技法）
+musicxml_export.py L8 MusicXML 导出（含 <technical> 技法；多声部 <backup>）
 midi_export.py    L8 MIDI/WAV（MuseScore → FluidSynth → Karplus-Strong 三级降级）
 engraving.py      L8 调用 MuseScore 无头排版（出版级 PDF/SVG）
 tab_pdf.py        L8 简易 PDF（没装排版器时的兜底）
@@ -237,7 +238,7 @@ importers.py      GP3/4/5 + ASCII 文本谱导入
 models.py         Note / PlacedNote / Technique / STANDARD_TUNING / tuning_labels
 web_server.py     Web 后端
 web/              前端（alphaTab 渲染）
-tests/            238 个测试（test_m1..m18 编号按里程碑）
+tests/            249 个测试（test_m1..m19 编号按里程碑）
 experiments/      OMR 原型 / GP7 转换 / 可弹性核验 / 节拍对照 bench_beats.py /
                   **eval_guitarset.py（Ground Truth 评分器）+ guitarset_baseline.json** /
                   两进程分离流程 / zip_range_fetch.py（按区间取远端 ZIP 成员）
@@ -251,7 +252,7 @@ runs/             每次跑出来的产物按日期归档（gitignore），仓�
 
 ## 8. 当前状态与待办
 
-**已完成里程碑**：M1-M18（详见 tests/ 编号）。最近：**M18 指弹技法渲染通路**（`technique.py` + GP5 `NoteEffect` + MusicXML `<technical>`，23 个测试）、**MuseScore 兼做试听渲染器**（PDF/WAV 一个工具）、**GuitarSet Ground Truth eval**（`experiments/eval_guitarset.py`）。
+**已完成里程碑**：M1-M19（详见 tests/ 编号）。最近：**M19 PDF 改为从 MusicXML 排版**（修掉「PDF 是五线谱不是六线谱」：`main._musicxml_for_engraving()` + `musicxml_export` 补 `<backup>` + 纯休止声部不写）、**M18 指弹技法渲染通路**（`technique.py` + GP5 `NoteEffect` + MusicXML `<technical>`）、**MuseScore 兼做试听渲染器**（PDF/WAV 一个工具）、**GuitarSet Ground Truth eval**（`experiments/eval_guitarset.py`）。
 
 **本机已装好的外部工具**（都不经 brew：brew 6.0.9 比 tap/bottle 元数据旧）：
 

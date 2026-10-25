@@ -13,9 +13,9 @@ import os
 import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
-from models import Note, PlacedNote
+from models import Note, PlacedNote, STANDARD_TUNING
 
 from transcribe import (
     get_backend, transcribe_audio,
@@ -56,6 +56,10 @@ class PipelineResult:
     # how many notes L6.5 marked with a playing technique, so the CLI can
     # print the figure rather than the user having to assume it happened
     technique_count: int = 0
+    # the tuning the score is written in, so a caller that needs to re-derive
+    # an artifact (the PDF engraver's MusicXML, say) gets the same one instead
+    # of silently assuming standard tuning
+    tuning: Optional[Sequence[int]] = None
 
 
 def _write_to_temp(write_fn) -> bytes:
@@ -237,6 +241,7 @@ def run(input_path: Optional[str] = None, *,
         raw_notes=list(notes),
         preview_backend=preview_backend,
         technique_count=infer_techniques.last_count,
+        tuning=list(STANDARD_TUNING),
     )
 
 
@@ -245,7 +250,6 @@ def run_import(tab_path: str, *,
                midi_path: Optional[str] = None,
                wav_path: Optional[str] = None,
                html_path: Optional[str] = None,
-               pdf_path: Optional[str] = None,
                musicxml_path: Optional[str] = None,
                emit_midi: bool = True,
                emit_wav: bool = True,
@@ -262,7 +266,6 @@ def run_import(tab_path: str, *,
     it defaults to 120 BPM.
     """
     from importers import load_tab
-    from tab_pdf import write_tab_pdf
 
     score = load_tab(tab_path, tempo=tempo, track_index=track_index)
     placed = score.placed
@@ -276,10 +279,10 @@ def run_import(tab_path: str, *,
                tuning=score.tuning)
         gp5_bytes = open(gp5_path, "rb").read()
 
-    if pdf_path:
-        write_tab_pdf(placed, pdf_path, tempo=score.tempo, title=title,
-                      tuning=score.tuning, subtitle=score.tuning_note())
-
+    # No pdf_path here on purpose: the caller engraves the PDF from the
+    # MusicXML (main() does it for both entry paths), so an imported tab gets
+    # the same publication-grade output as an arranged one instead of quietly
+    # falling back to the built-in writer.
     if musicxml_path:
         from musicxml_export import write_musicxml
         write_musicxml(placed, musicxml_path, tempo=score.tempo,
@@ -342,5 +345,6 @@ def run_import(tab_path: str, *,
         tempo=float(score.tempo),
         key="",
         role_counts={"melody": len(placed)},
+        tuning=list(score.tuning),
         preview_backend=preview_backend,
     )

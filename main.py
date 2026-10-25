@@ -36,6 +36,7 @@ friendly console output, and file I/O.
 import argparse
 import os
 import sys
+from typing import Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -114,6 +115,33 @@ def _dump_arrangement(notes, analysis, instructions, style, dump_dir,
     with open(out, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, ensure_ascii=False, default=_jsonable)
     print(f"[dump] wrote {out}")
+
+
+def _musicxml_for_engraving(res, args) -> Optional[str]:
+    """A MusicXML file to hand the engraver, or None if one cannot be made.
+
+    ``--pdf`` engraves from MusicXML rather than from the .gp5, because only
+    MusicXML declares the staff type in a form MuseScore honours: it carries
+    ``<clef sign="TAB">`` plus the six string tunings, so what comes back is a
+    six-line tablature. The .gp5 route produced a perfectly good *standard
+    notation* staff -- pyguitarpro does write ``TrackSettings.tablature``, and
+    MuseScore's GP5 importer ignores it -- which is a correct file that is not
+    what anybody asked for.
+
+    Reuses ``--musicxml``'s output when the user asked for it, so a tab and its
+    source share one artifact; otherwise writes a throwaway next to the PDF and
+    cleans it up.
+    """
+    if args.musicxml and os.path.exists(args.musicxml):
+        return args.musicxml
+    from musicxml_export import write_musicxml
+    stem = os.path.splitext(args.pdf)[0]
+    tmp = stem + ".musicxml"
+    write_musicxml(res.placed, tmp, tempo=res.tempo,
+                   title=args.title or os.path.splitext(
+                       os.path.basename(args.pdf))[0],
+                   tuning=getattr(res, "tuning", None))
+    return tmp
 
 
 def main():
@@ -219,13 +247,15 @@ def main():
 
     # --- run: import an existing tab, or the full audio pipeline (L1 -> L8) ---
     if args.input and is_tab_file(args.input):
+        # pdf_path deliberately NOT passed: main() engraves the PDF for both
+        # paths from one place, so an imported tab gets the same publication
+        # output as an arranged one instead of the built-in writer.
         res = run_import(
             args.input,
             gp5_path=args.out,
             midi_path=args.midi,
             wav_path=args.wav,
             html_path=args.html,
-            pdf_path=args.pdf,
             musicxml_path=args.musicxml,
             tempo=args.tempo,
             title=args.title,
@@ -288,17 +318,30 @@ def main():
         print(f"\nWrote preview {args.html}")
 
     if args.pdf:
-        # A real engraver wins when one is installed: it reads the .gp5 we just
-        # wrote and does the spacing and page breaks we cannot.
+        # A real engraver wins when one is installed: it reads the MusicXML we
+        # derive from the same arrangement and does the spacing, beaming and
+        # page breaks we cannot. MusicXML, not the .gp5 -- see
+        # _musicxml_for_engraving for why the .gp5 route prints a treble staff.
         from engraving import engrave, engraver_version, find_engraver
         eng = find_engraver()
-        backend = engraver_version(eng) if eng and os.path.exists(args.out) \
-            and engrave(args.out, args.pdf) else None
-        if not backend and not (args.input and is_tab_file(args.input)):
+        src = _musicxml_for_engraving(res, args)
+        backend = engraver_version(eng) if eng and src and os.path.exists(src) \
+            and engrave(src, args.pdf) else None
+        if not backend:
+            # No engraver on this machine: the zero-dependency writer is the
+            # floor, for both paths. An imported tab keeps its own tuning here,
+            # which is why the fallback is not the arranged-score shortcut.
             from tab_pdf import write_tab_pdf
             write_tab_pdf(res.placed, args.pdf, tempo=res.tempo,
-                          title=os.path.splitext(os.path.basename(args.pdf))[0])
+                          title=args.title or os.path.splitext(
+                              os.path.basename(args.pdf))[0],
+                          tuning=getattr(res, "tuning", None))
         # import mode: run_import already wrote it, with the source tuning
+        if not args.musicxml and src and os.path.exists(src):
+            try:
+                os.unlink(src)       # our throwaway, not the user's artifact
+            except OSError:
+                pass
         print(f"\nWrote tablature PDF {args.pdf}"
               + (f"  (engraved by {backend})" if backend
                  else "  (built-in writer; install MuseScore for print quality)"))

@@ -317,11 +317,30 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
     measures = [m1] + [SubElement(part, "measure", number=str(i + 1))
                        for i in range(1, n_measures)]
 
+    # A voice that is silent for a whole measure contributes nothing, so it is
+    # not written at all -- and the <backup> that would have to precede it is
+    # not written either. That backup is not cosmetic: MuseScore silently
+    # produced no output whatsoever for an imported tab whose final measure
+    # held a six-note chord in voice 1 and whole rests in voices 2-6, while
+    # accepting the same file with those silent voices removed. Silence is
+    # silence in MusicXML; there is nothing for a reader to guess.
+    touched: set = set()          # measures that already carry a voice
     for vi, segments in enumerate(voices):
         v = str(vi + 1)
         for mi, m in enumerate(measures):
             bar_start = mi * SLOTS_PER_MEASURE
             bar_end = bar_start + SLOTS_PER_MEASURE
+            if not any(bar_start <= g < bar_end for g, _d, _n, _t in segments):
+                continue
+            # Rewind the cursor before this voice's notes. MusicXML voices are
+            # simultaneous, not sequential: without a <backup> the second voice
+            # starts where the first one ended, so a measure's durations sum to
+            # N x its length instead of its length. That is invalid MusicXML,
+            # and the readers disagree about how lenient to be, so it is
+            # written correctly rather than left to their moods.
+            if mi in touched:
+                bk = SubElement(m, "backup")
+                SubElement(bk, "duration").text = str(SLOTS_PER_MEASURE)
             cursor = 0
             for g, dur, notes, ties in segments:
                 if not bar_start <= g < bar_end:
@@ -334,11 +353,12 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
                              ties=ties, chord=bool(j), staves=staves,
                              technique=getattr(p, "technique", None))
                 cursor = g - bar_start + dur
-            # every voice fills every measure, so a reader never has to guess
-            # whether a missing voice means silence or a missing file
+            # gaps inside a voice still need rests, so the voice stays a
+            # complete timeline; a wholly silent voice is simply absent
             if cursor < SLOTS_PER_MEASURE:
                 _rest_run(m, bar_start + cursor, SLOTS_PER_MEASURE - cursor,
                           v, staves)
+            touched.add(mi)
 
     rough = tostring(score, encoding="unicode")
     pretty = minidom.parseString(rough).toprettyxml(indent="  ")
