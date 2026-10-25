@@ -25,6 +25,7 @@ from separate import get_separator, demucs_available
 from analysis import analyze, format_summary
 from quantize import quantize_notes, quantize_placed
 from arrange import arrange
+from technique import infer_techniques
 from gp_export import to_gp5
 from midi_export import placed_to_midi, placed_to_wav, render_preview
 from preview import ascii_tab, html_preview_string
@@ -52,6 +53,9 @@ class PipelineResult:
     raw_notes: List[Note] = field(default_factory=list)
     # which renderer produced wav_bytes, so the CLI can say so out loud
     preview_backend: str = ""
+    # how many notes L6.5 marked with a playing technique, so the CLI can
+    # print the figure rather than the user having to assume it happened
+    technique_count: int = 0
 
 
 def _write_to_temp(write_fn) -> bytes:
@@ -105,6 +109,7 @@ def run(input_path: Optional[str] = None, *,
         style: str = "fingerstyle",
         instruction: str = "",
         llm: bool = False,
+        techniques: bool = True,
         gp5_path: Optional[str] = None,
         midi_path: Optional[str] = None,
         wav_path: Optional[str] = None,
@@ -151,6 +156,17 @@ def run(input_path: Optional[str] = None, *,
                      instructions=instruction, style=style, llm=llm,
                      edits_file=judgment_file or "")
     placed = quantize_placed(placed, analysis, subdivision=2)  # idempotent net
+
+    # L6.5 — techniques. Last, because it reads the *final* fingering: span
+    # enforcement may have moved a note to another string, and a technique is
+    # a property of one string's timeline, so marking before that would
+    # describe positions that no longer exist.
+    #
+    # The import path never gets here: a tab somebody already made carries
+    # their own technique marks (and our importer's job is to keep them), so
+    # guessing on top of them would overwrite a human's judgement with ours.
+    if techniques:
+        placed = infer_techniques(placed, eff_tempo)
 
     anchor = analysis.beats[0] if analysis.beats else 0.0
     # The song's own name, not a placeholder: this lands in the printed score's
@@ -220,6 +236,7 @@ def run(input_path: Optional[str] = None, *,
         role_counts=dict(rc),
         raw_notes=list(notes),
         preview_backend=preview_backend,
+        technique_count=infer_techniques.last_count,
     )
 
 

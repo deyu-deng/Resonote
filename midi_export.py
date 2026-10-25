@@ -26,6 +26,7 @@ import numpy as np
 
 from models import PlacedNote
 from arrange import OPEN_MIDI
+from engraving import find_engraver
 
 # GM program 24 = "Acoustic Guitar (nylon)" — the natural fingerstyle voice.
 NYLON_GUITAR = 24
@@ -157,6 +158,9 @@ _SOUNDFONT_GLOBS = [
     "~/.local/share/soundfonts/*.sf2",
     "~/.local/share/soundfonts/*.sf3",
     "/usr/share/sounds/sf2/*.sf2",
+    "C:/Program Files/MuseScore 4/Resources/sound/*.sf3",
+    "C:/Program Files/MuseScore 4/bin/sound/*.sf2",
+    "C:/Program Files/MuseScore Studio 4/Resources/sound/*.sf3",
     "C:/Program Files/fluidsynth/sound/*.sf2",
 ]
 
@@ -173,16 +177,81 @@ def find_soundfont() -> Optional[str]:
     return None
 
 
+def _normalise_wav(src: str, dst: str) -> None:
+    """Re-encode any WAV to 16-bit mono PCM, the format we always emit.
+
+    MuseScore writes 32-bit *float* WAV (``wFormatTag == 3``), which the stdlib
+    ``wave`` module refuses outright ("unknown format: 3") -- so a reader that
+    worked fine against the Karplus-Strong fallback would break the moment a
+    real engraver appeared on the machine, with no change in our code at all.
+    Normalising here keeps the artifact contract stable across renderers
+    instead of pushing the format onto every consumer.
+
+    ``sr`` is deliberately not forced: the source rate is kept, and every
+    renderer we use emits 44.1 kHz anyway.
+    """
+    import soundfile as sf
+    data, file_sr = sf.read(src, always_2d=True, dtype="float32")
+    pcm = data.mean(axis=1) if data.shape[1] > 1 else data[:, 0]
+    peak = float(np.abs(pcm).max()) if pcm.size else 0.0
+    if peak > 1.0:                     # float sources are allowed to clip past 1
+        pcm = pcm / peak
+    _write_wav((pcm * 32767.0).clip(-32768, 32767).astype("<i2"),
+               int(file_sr), dst)
+
+
+def _render_with_engraver(placed, out_path: str, tempo: float) -> Optional[str]:
+    """Render the preview with the engraver we already locate for PDFs.
+
+    MuseScore Studio is the first-choice audio renderer on purpose. It ships a
+    SoundFont, it reads our .gp5/.musicxml natively, and it is the *same*
+    binary ``engraving.py`` already finds for the PDF -- so a machine that can
+    print a score can also play one, with no second tool to install and no
+    second code path to keep in sync.
+
+    Returns the backend label on success, or None to fall through.
+    """
+    exe = find_engraver()
+    if not exe or not placed:
+        return None
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            # Render from a MIDI rather than a .gp5: the .gp5 path would need
+            # the whole export machinery, and the MIDI already carries exactly
+            # the placed notes with their roles as velocities.
+            mid = os.path.join(d, "preview.mid")
+            placed_to_midi(placed, mid, tempo=tempo)
+            raw = os.path.join(d, "raw.wav")
+            subprocess.run([exe, "-o", raw, mid],
+                           capture_output=True, timeout=600)
+            if not (os.path.exists(raw) and os.path.getsize(raw) > 44):
+                return None
+            _normalise_wav(raw, out_path)
+    except Exception:
+        return None
+    if os.path.exists(out_path) and os.path.getsize(out_path) > 44:
+        return "musescore (bundled soundfont)"
+    return None
+
+
 def render_preview(placed: List[PlacedNote], out_path: str,
                    tempo: float = 120, sr: int = 44100) -> str:
     """Write an audible preview and report which renderer produced it.
 
-    FluidSynth + a real guitar SoundFont when both are installed (GM program 24,
-    nylon string, which placed_to_midi already selects), otherwise the
-    dependency-free Karplus-Strong synth below. Karplus-Strong is a plucked
-    string model, not a guitar recording, so it is the fallback and not the
-    default -- callers print what they got rather than implying a recording.
+    Preference order, best first, and every step prints what it used:
+
+    1. **MuseScore Studio** -- a real sampled guitar through the engraver we
+       already depend on for PDFs.
+    2. **FluidSynth + SoundFont** -- the other real-sampler route, kept for
+       machines that have FluidSynth but not MuseScore.
+    3. **Karplus-Strong** -- the dependency-free built-in synth. It is a
+       plucked-*string* model, not a guitar recording, so it is the fallback
+       and not the default; callers print what they got rather than implying a
+       recording.
     """
+    label = _render_with_engraver(placed, out_path, tempo)
+    if label:
+        return label
     fluid, font = find_fluidsynth(), find_soundfont()
     if fluid and font and placed:
         try:

@@ -134,6 +134,53 @@ def _build_beats(items, total: int):
     return beats
 
 
+def _apply_technique(note, p) -> None:
+    """Write a placed note's technique onto pyguitarpro's NoteEffect.
+
+    pyguitarpro models every guitar technique already -- bend, slide, hammer,
+    harmonic, palm mute, let ring, vibrato, staccato, tremolo, trill, grace and
+    both hands' fingerings -- so this is a mapping, not an invention. It writes
+    no pitch and no timing, which is what keeps it from ever breaking the
+    ``pitch == OPEN_MIDI[string] + fret`` invariant the rest of the pipeline
+    depends on.
+
+    Hammer-on is the one technique that lands on the *second* note of the pair
+    (the note the left hand produces), while a slide lands on the first (the
+    note the finger leaves). ``technique.py`` sets them that way.
+    """
+    t = getattr(p, "technique", None)
+    if t is None or t.is_empty():
+        return
+
+    eff = note.effect
+    if t.hammer:
+        eff.hammer = True
+    if t.slide:
+        # A slide into the next note on the same string. shiftSlideTo is the
+        # "finger moves, note keeps sounding" flavour, which is what a legato
+        # slide between two placed notes is.
+        eff.slides = [gp.SlideType.shiftSlideTo]
+    if t.bend:
+        semis = max(1, min(12, int(t.bend)))
+        eff.bend = gp.BendEffect(
+            type=gp.BendType.bend,
+            value=semis,
+            points=[gp.BendPoint(position=0, value=0),
+                    gp.BendPoint(position=12, value=semis)])
+    if t.harmonic:
+        eff.harmonic = gp.NaturalHarmonic()
+    if t.palm_mute:
+        eff.palmMute = True
+    if t.let_ring:
+        eff.letRing = True
+    if t.vibrato:
+        eff.vibrato = True
+    if t.staccato:
+        eff.staccato = True
+    if t.ghost:
+        eff.ghostNote = True
+
+
 def _emit_beat(voice, sounding, attacks, plen: int) -> None:
     beat = gp.Beat(voice)
     if not sounding:
@@ -159,7 +206,15 @@ def _emit_beat(voice, sounding, attacks, plen: int) -> None:
         note.value = p.fret
         note.velocity = gp.Velocities.default
         note.effect.leftHandFinger = _FINGER.get(p.finger, gp.Fingering.open)
-        note.type = gp.NoteType.normal if id(p) in attacks else gp.NoteType.tie
+        is_attack = id(p) in attacks
+        note.type = gp.NoteType.normal if is_attack else gp.NoteType.tie
+        # Only the attack carries the technique. A tie continuation is the
+        # same physical pluck still ringing, so marking it again would print
+        # two "H" symbols for one hammer-on -- and, because _build_beats
+        # carries a sounding set across silent slots to tile the measure, the
+        # duplication would appear several times per note.
+        if is_attack:
+            _apply_technique(note, p)
         beat.notes.append(note)
     voice.beats.append(beat)
 

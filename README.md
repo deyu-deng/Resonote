@@ -3,9 +3,10 @@
 把一首歌（音频 / MIDI）或一份现成谱子，自动转成**能弹的指弹吉他谱**。
 
 - **输入**：mp3/wav 音频、MIDI、Guitar Pro 3/4/5（.gp3/.gp4/.gp5/.gtp）、ASCII 文本谱（.txt/.tab）
-- **输出**：`.gp5`（编辑）、`.musicxml`（标准交换）、MIDI、WAV 试听、HTML 预览、简易 PDF
+- **输出**：`.gp5`（编辑）、`.musicxml`（标准交换）、MIDI、WAV 试听、HTML 预览、PDF（出版级）
 - **核心思路**：好谱子是**减法**——分离出主旋律 + 低音支撑 + 少量和声点缀，而不是复刻整曲音频
-- 测试：**206 个**（`pytest tests/`）——Windows 端实测全绿，mac 端待复跑
+- 测试：**238 个**（`pytest tests/`）——Windows 端实测全绿
+- **eval**：`experiments/eval_guitarset.py` 拿 GuitarSet（CC BY 4.0，真实木吉他 + 每音的弦/品标注）打真实分，基线见 `experiments/guitarset_baseline.json`
 
 ---
 
@@ -65,15 +66,20 @@ $PY web_server.py --port 8000
 | 层 | 职责 | 模块 | 依赖的开源库 |
 |---|---|---|---|
 | L2 | 音源分离（人声/贝斯/其他/鼓） | `separate.py` | **demucs** (MIT) |
-| L3 | 音频→音符（AMT 转写） | `transcribe.py` | **basic-pitch** (Apache-2.0)；可选 YourMT3+ |
-| L4 | 乐理：节拍/和弦/调性/段落 | `analysis.py` | librosa (ISC) |
-| L5 | 编曲引擎：角色分配/voicing/**LLM 判断层** | `arrangement.py` | 自研 + LLM（MiniMax，OpenAI 兼容协议） |
+| L3 | 音频→音符（AMT 转写） | `transcribe.py` | **basic-pitch** (Apache-2.0，ONNX 路径)；可选 MuScriptor / YourMT3+ |
+| L4 | 乐理：节拍/和弦/调性/段落 | `analysis.py` + `beats.py` | librosa (ISC)、**beat_this** (MIT，拍点/重拍) |
+| L5 | 编曲引擎：角色分配/voicing/**判断层** | `arrangement.py` | 自研 + LLM（MiniMax，OpenAI 兼容协议） |
 | L6 | 指法：DP 选(弦,品) + 左手指法 + 防同弦冲突 | `arrange.py` | 自研 |
+| L6.5 | **技法推断**（击勾弦/滑音） | `technique.py` | 自研（保守规则，可 `--no-techniques` 关） |
 | L7 | 量化：onset/duration 吸附到节拍网格 | `quantize.py` | 自研 |
-| L8 | 导出 GP5 / MusicXML / MIDI / WAV / PDF | 见下 | **pyguitarpro** (LGPL)、**pretty_midi** (MIT)、alphaTab (MPL-2.0)、**MuseScore Studio** (GPL，外部进程) |
+| L8 | 导出 GP5 / MusicXML / MIDI / WAV / PDF | 见下 | **pyguitarpro** (LGPL)、**pretty_midi** (MIT)、alphaTab (MPL-2.0)、**MuseScore Studio** (GPL，外部进程，PDF + 试听) |
 | L9 | Web UI（stdlib http.server + 静态页） | `web_server.py` + `web/` | alphaTab 渲染 |
 
 **设计原则：能用成熟开源就不自研。** 自研的只有三块：L4 乐理、L5/L6 编曲与指法（产品差异化核心，无成熟开源方案）、各格式的导出 writer。
+
+**两条入口路径**（都在 `pipeline.py`）：
+- `run()` — 音频 → 9 层全走 → 编曲导出
+- `run_import()` — 现成谱（GP3/4/5、ASCII 文本谱）→ 再导出，**跳过 L1–L7，保留原作者指法**（现成谱是 ground truth，不重新编配）
 
 ---
 
@@ -98,8 +104,8 @@ $PY web_server.py --port 8000
 |---|---|---|
 | `.gp5` | 编辑（Guitar Pro/TuxGuitar/MuseScore 全兼容） | pyguitarpro |
 | `.musicxml` | 标准交换，出版级渲染用 MuseScore 打开 | 自写（语法按官方教程逐条核对，alphaTab 独立验证过） |
-| `.pdf` | 打印对照（零依赖兜底） | 自写 writer；装 MuseScore 后可用 `mscore out.musicxml -o out.pdf` 得出版级 |
-| `.mid` / `.wav` | 试听 | pretty_midi / Karplus-Strong 合成 |
+| `.pdf` | 打印对照（**出版级**） | **MuseScore Studio 无头排版**；没装则降级自写 `tab_pdf`（会打印用的是哪个） |
+| `.mid` / `.wav` | 试听 | pretty_midi / **MuseScore 渲染（真吉他音色）**；都没装则降级 Karplus-Strong |
 | `.html` | 浏览器预览（alphaTab 渲染 + 试听） | 自写 |
 
 调弦全链路保留：DADGAD、Drop D 等非标准调弦从输入贯穿到 GP5/MusicXML/PDF。
@@ -167,6 +173,24 @@ node tools/alphatab/verify-score.mjs <产物文件>
 "$MS" -F -o preview.png <产物.gp5>
 ```
 
+**5. 拿 Ground Truth 打分，不只是自比。** `experiments/eval_guitarset.py` 用 GuitarSet
+（真实木吉他 + 每音的弦/品标注）测四条 done 里的音准/节奏/指法/和声：
+
+```bash
+$PY experiments/eval_guitarset.py                 # 全部样本
+$PY experiments/eval_guitarset.py 00_BN1-129-Eb_solo --json out.json
+```
+
+`fixtures/` 整体 gitignore（混有版权图片），基线数字与下载方式记在
+`experiments/guitarset_baseline.json`。**当前基线（2026-10-25，basic-pitch ONNX）**：
+
+| 指标 | 值 | 说明 |
+|---|---|---|
+| 旋律 note F1 | **0.744** | solo 吉他录音上的真实天花板（不是全混音的 0.43） |
+| 指法 string 一致率 | **0.307** | **最大短板**：音高对但弦选错约 70% |
+| 和弦标签一致率 | 0.303 | comp 文件 0.80+，solo 文件 ~0 |
+| tempo 正确（±3%） | 3/6 | 2 个文件严重错（200→100 半速、119→75），已确认是 beat_this 集成 bug |
+
 合格的《Melody》基线（分离开启）：1160 音 / 104 小节、同时最多 **4** 音（=拨弦上限）、
 品位跨度平均 **3.8**、超 5 品占比 19%、0 空拍、0 同弦冲突；GP5 与 MusicXML 两条
 通路读出的攻击数一致（1160）。
@@ -195,27 +219,31 @@ node tools/alphatab/verify-score.mjs <产物文件>
 ```
 main.py           CLI 入口
 pipeline.py       管线编排（run / run_import）
-transcribe.py     L3 转写（MIDI / basic-pitch；YourMT3+ 已死路，见 §8 P5）
+transcribe.py     L3 转写（MIDI / basic-pitch ONNX / MuScriptor；YourMT3+ 已死路，见 §8 P5）
 separate.py       L2 分离（demucs；soundfile 读音频）
-analysis.py       L4 乐理
-arrangement.py    L5 编曲 + LLM 判断层 + load_env_file
+analysis.py       L4 乐理（和弦/调性/段落 + 拍点兜底检测）
+beats.py          L4 拍点/重拍：beat_this 从波形取网格（不再从自己的转写反推）
+technique.py      L6.5 技法推断（击勾弦/滑音，保守规则）
+arrangement.py    L5 编曲 + 判断层（rules/llm/file 三后端）+ load_env_file
 arrange.py        L6 指法 + enforce_playability
 quantize.py       L7 量化
-gp_export.py      L8 GP5 导出
-musicxml_export.py L8 MusicXML 导出
-midi_export.py    L8 MIDI/WAV
+gp_export.py      L8 GP5 导出（含技法 NoteEffect）
+musicxml_export.py L8 MusicXML 导出（含 <technical> 技法）
+midi_export.py    L8 MIDI/WAV（MuseScore → FluidSynth → Karplus-Strong 三级降级）
 engraving.py      L8 调用 MuseScore 无头排版（出版级 PDF/SVG）
 tab_pdf.py        L8 简易 PDF（没装排版器时的兜底）
 preview.py        ASCII/HTML 预览
 importers.py      GP3/4/5 + ASCII 文本谱导入
-models.py         Note / PlacedNote / STANDARD_TUNING / tuning_labels
+models.py         Note / PlacedNote / Technique / STANDARD_TUNING / tuning_labels
 web_server.py     Web 后端
 web/              前端（alphaTab 渲染）
-tests/            206 个测试（test_m1..m17 编号按里程碑）
-experiments/      OMR 原型 / GP7 转换 / 可弹性核验 / 节拍对照 bench_beats.py / 两进程分离流程
+tests/            238 个测试（test_m1..m18 编号按里程碑）
+experiments/      OMR 原型 / GP7 转换 / 可弹性核验 / 节拍对照 bench_beats.py /
+                  **eval_guitarset.py（Ground Truth 评分器）+ guitarset_baseline.json** /
+                  两进程分离流程 / zip_range_fetch.py（按区间取远端 ZIP 成员）
 tools/alphatab/   alphaTab 独立校验器（node，npm install 后直接用，见 §5）
 samples/          自造示例谱（可提交）
-fixtures/         真实谱子测试集（gitignore，版权原因，仅本地）
+fixtures/         真实谱子/音频测试集（gitignore，版权原因，仅本地）
 runs/             每次跑出来的产物按日期归档（gitignore），仓库根目录只放源码
 ```
 
@@ -223,19 +251,23 @@ runs/             每次跑出来的产物按日期归档（gitignore），仓�
 
 ## 8. 当前状态与待办
 
-**已完成里程碑**：M1-M16（详见 tests/ 编号）。最近：MusicXML 可被排版器读懂（`c98a4ce`）、声部合并（`354a083`）、**MuseScore 出版级排版接入**（`6be5189`）。
+**已完成里程碑**：M1-M18（详见 tests/ 编号）。最近：**M18 指弹技法渲染通路**（`technique.py` + GP5 `NoteEffect` + MusicXML `<technical>`，23 个测试）、**MuseScore 兼做试听渲染器**（PDF/WAV 一个工具）、**GuitarSet Ground Truth eval**（`experiments/eval_guitarset.py`）。
 
-**本机已装好的外部工具**（都不经 brew：brew 6.0.9 比 tap/bottle 元数据旧，且 `github.com` 直连不通）：
+**本机已装好的外部工具**（都不经 brew：brew 6.0.9 比 tap/bottle 元数据旧）：
 
 | 工具 | 位置 | 用途 | 已验证 |
 |---|---|---|---|
-| MuseScore Studio 4.7.5 | `/Applications/MuseScore 4.app/Contents/MacOS/mscore` | 出版级 PDF/SVG/PNG，`--pdf` 自动使用 | ✅ 无头出图可用；`-s` 不存在；退出码不可信 |
-| LilyPond 2.26.0 | `~/.local/bin/lilypond`（实体在 `~/.local/share/lilypond-2.26.0`） | 和弦框页 / Nashville 格谱 | ✅ `--pdf/--svg/--png` 可渲染 StaffGroup+TabStaff；`-b` 不支持 |
-| FluidSynth 2.6.1 | `/opt/homebrew/bin/fluidsynth` | **真实吉他音色试听**，`--wav` 自动使用 | ✅ 主增益默认 0.1，必须 `-g 1.0` |
-| SoundFont | `/Applications/MuseScore 4.app/Contents/Resources/sound/MS Basic.sf3` | FluidSynth 的音色库（本机原本一个都没有） | ✅ 用 `RESONOTE_SOUNDFONT` 可覆盖 |
-| beat-this 1.1.0 | `.venv`（权重来自 cloud.cp.jku.at 而非 github） | **L4 拍点/重拍，已接入 `beats.py`** | ✅ 真实歌曲上把速度从错的 94 修正为 111 BPM；库自带示例把返回值顺序写反了 |
+| MuseScore Studio 4.7.5 | mac `/Applications/MuseScore 4.app/...`；**Windows `C:/Program Files/MuseScore 4/bin/MuseScore4.exe`（winget 装）** | **出版级 PDF + 试听 WAV**，`--pdf`/`--wav` 自动使用 | ✅ 无头出图/出声可用；`-s` 不存在；退出码不可信 |
+| LilyPond 2.26.0 | `~/.local/bin/lilypond` | 和弦框页 / Nashville 格谱 | ✅ `-b` 不支持 |
+| FluidSynth 2.6.1 | mac `/opt/homebrew/bin/fluidsynth` | 试听备选渲染器（Windows 端未装，代理挡了 GitHub release 下载） | ✅ 主增益默认 0.1，必须 `-g 1.0` |
+| beat-this 1.1.0 | `.venv` | **L4 拍点/重拍，已接入 `beats.py`** | ⚠️ 见下方 tempo bug：6 个 eval 文件里错 2 个 |
 | muscriptor 0.3.0 | `.venv`（**权重 gated，未接入**） | L3 转写换代 | ❌ 权重需 HF 账号接受许可，见 §8 P5 |
 | alphaTab 1.8.4 | `tools/alphatab/node_modules` | 独立校验器（不做印刷：无分页） | ✅ |
+
+> **MuseScore 一个工具同时出 PDF 和试听**：它自带 SoundFont、原生读我们的 .gp5/.musicxml，
+> 所以「能打印谱的机器就能放谱」，不需要第二个工具。输出是 32-bit float WAV，
+> `midi_export._normalise_wav()` 统一转成 16-bit PCM——否则 stdlib `wave` 会以
+> "unknown format: 3" 拒绝，而这条只在装了 MuseScore 的机器上才暴露。
 
 **brew 现在可用**（之前不行）：`~/.gitconfig` 里 `http.proxy=http://127.0.0.1:1087` 指向一个已经不存在的端口——代理改成了 TUN/VPN 模式（6 个 `utun` 接口，`github.com:443` 直连可达），git 却仍被要求走那个死端口，于是 `brew update` 和 `git push` 一起失败，而 curl 因为不读 git 配置所以一直好使。清掉即可：
 
@@ -245,23 +277,23 @@ git config --global --unset http.proxy && git config --global --unset https.prox
 
 在那之前用逐次覆盖绕过，不改全局配置：`GIT_CONFIG_PARAMETERS="'http.proxy=' 'https.proxy='" brew update`
 
-**待办（按建议优先级）**：
+**待办（按 2026-10-25 收敛后的路线重排）**：
 
 | 优先级 | 事项 | 说明 |
 |---|---|---|
-| **P0** | **建 eval 集（真实音频已到位，缺权威谱）** | 音频侧已开：`fixtures/audio/taozhe-melody.mp3`（软链进云盘媒体库，不留第二份拷贝），`fixtures/manifest.json` 记着测得 111 BPM 及其三重证据。仍缺**人工核对过的谱**，所以音准/和声/指法三条只能自比、不能对答案。`experiments/bench_beats.py` 是现成的打分骨架 |
-| P1 | ✅ 分离 | demucs 全链路已通（上游已归档，后路见 P5） |
-| P2 | ✅ 出版级排版 | MuseScore 接好，`--pdf` 自动走它；自写 `tab_pdf` 降级为兜底 |
-| P3 | 五线谱+六线谱同页 | `musicxml_export.build_musicxml(staves=2)` 编码已写但**MuseScore 渲成空五线谱 + 浮空数字**。多谱表 MusicXML 要用「写完 staff 1 → 整小节 `<backup>` → 写 staff 2」的布局，是另一件活 |
-| P4 | ✅ 真音色试听 | FluidSynth 2.6.1 + MuseScore 自带的 MS Basic.sf3 已接入 `midi_export.render_preview`，`--wav` 自动使用，Karplus-Strong 降为兜底并会报告用的是哪个 |
-| P5 | L3 换代（**卡在 HF 授权**） | `muscriptor` 0.3.0 已装进 `.venv`，但权重是 gated：① 浏览器登录并接受 <https://huggingface.co/MuScriptor/muscriptor-small>（免费、自动放行）② `uvx hf auth login` 或 `export HF_TOKEN=...`。做完这两步才能接线并评测。它自己也依赖 `beat-this>=1.1`，与 L4 的选择互相印证。分离后路：`msst` 0.1.0 在 PyPI |
-| P6 | `place_bass` 选八度参考旋律把位 | 消掉剩余 17% 超 5 品段落 |
-| P7 | 技法记号（H/P/击勾弦） | 纯规则可做；alphaTab 的 MusicXML 侧 bend/slide/hammer 都支持 |
-| P8 | 单乐器改走 f0 | `rmvpe-onnx` 0.2.3 在 PyPI（MIT）。人声/贝斯近单音，f0 比把 basic_pitch 套在 stem 上准得多 |
+| **P0** | **eval 集已建（GuitarSet）** | ✅ `experiments/eval_guitarset.py` + `guitarset_baseline.json`。**基线：旋律 F1 0.744 / 指法 string 一致率 0.307 / 和弦 0.303 / tempo 6 错 2**。仍缺中文流行曲的权威谱（版权原因拿不到），GuitarSet 是古典/爵士/放克风格的练习曲，风格覆盖不全 |
+| **P1** | **修 beat_this 的 tempo bug** | eval 实测 6 个文件错 2 个：`04_Jazz1-200-B` 检出 100（正好半速）、`05_BN3-119-G` 检出 75（真值 119）。JAMS `beat_position` 时间戳已确认真值无误 → 是 `beats.py` 的集成问题，不是标注问题。半速错误说明拍点流漏了一半，需要做倍频/半频校正 |
+| **P2** | **修指法选弦（最大短板）** | string 一致率 0.307 意味着音高对但弦选错约 70%。示例：GT 把 57/58 放在低把位跨弦，我们的 DP 全塞在 5 弦 12-13 品。这是「指法舒服」四项里唯一能量化的，也是差距最大的 |
+| P3 | L3 升级 MuScriptor | 需 HF 授权权重（免费）。旋律 F1 从 0.744 往上走主要靠这一步 |
+| P4 | L4 和弦换 madmom 源码装 | solo 文件上一致率 ~0：和弦时间线是从转写音符反推的，单音旋律给不了它信息 |
+| P5 | 五线谱+六线谱同页 | `build_musicxml(staves=2)` 编码已写但 MuseScore 渲成空五线谱 + 浮空数字，需要「staff 1 → 整小节 `<backup>` → staff 2」布局 |
+| P6 | `place_bass` 选八度参考旋律把位 | 消掉剩余超 5 品段落 |
+| P7 | ✅ 技法记号渲染通路 | **已做（M18）**：`Technique` 字段 + GP5 `NoteEffect` + MusicXML `<technical>`，`--no-techniques` 可关。**音频侧推断（哪些音其实是滑音）仍未做**—— GuitarSet 的 `pitch_contour` 里有连续滑音，可作将来 ground truth |
+| P8 | 单乐器改走 f0 | `rmvpe-onnx` 0.2.3 在 PyPI（MIT） |
 
 **已核实为死路 / 不要碰**：madmom（PyPI 停在 2018，3.10+ 装不上，许可证暧昧）、YourMT3+（`yourmt3-plus` 在 PyPI 404，上游仓库 2024-11 冻结）、MR-MT3（无官方实现）、TuxGuitar（无头 CLI 不存在，PDF 只在 GUI 里）、alphaTab 做印刷（**没有分页**，官方文档自己写着 "no strict print-page display yet"）、abjad 3.31 与 librosa 1.0（都要 Python ≥3.12，我们是 3.11）。
 
-**未解决**：`transcribe.py` 的 YourMT3 后端（38 处引用、被 test_m1 断言）与 `analysis.py` 的 madmom 后端（34 处引用）都是**不可能被满足的扩展点**——前者上游冻结且 PyPI 无此包，后者装不上 3.10+。它们目前能优雅失败，所以没在其它改动里顺手删；清理需要单独一次，连测试一起改。另：整曲混音转写 F1≈0.43（2026 年流行多轨的客观基线只有 onset F1≈29%，所以天花板在 L3 不在编曲）；Web 无鉴权；**downbeat 已检测到但还没被用上**——`beats.py` 现在从波形取回拍点和重拍（真实歌曲上把速度从错的 94 修正为 111 BPM），但小节线仍锚在第一个音上，`analysis._build_bars` 与两个导出器的 anchor 都还没读 `analysis.downbeats`。
+**未解决**：`transcribe.py` 的 YourMT3 后端（38 处引用、被 test_m1 断言）与 `analysis.py` 的 madmom 后端（34 处引用）都是**不可能被满足的扩展点**——前者上游冻结且 PyPI 无此包，后者装不上 3.10+。它们目前能优雅失败，所以没在其它改动里顺手删；清理需要单独一次，连测试一起改。另：整曲混音转写 F1≈0.43（2026 年流行多轨的客观基线只有 onset F1≈29%，所以天花板在 L3 不在编曲），但 **solo 吉他录音上实测 F1≈0.74**（GuitarSet eval）——这两个数字不矛盾，是不同输入难度；Web 无鉴权；**downbeat 已检测到但还没被用上**——`beats.py` 现在从波形取回拍点和重拍，但小节线仍锚在第一个音上，`analysis._build_bars` 与两个导出器的 anchor 都还没读 `analysis.downbeats`。
 
 
 ---

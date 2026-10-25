@@ -103,10 +103,17 @@ def test_resonote_mscore_points_at_a_machine_local_install(monkeypatch, tmp_path
     assert engraving.find_engraver() != str(tmp_path / "absent")
 
 
-def test_preview_prefers_fluidsynth_when_a_soundfont_exists(monkeypatch, tmp_path):
+def test_preview_prefers_a_real_sampler_over_the_built_in_synth(monkeypatch,
+                                                                tmp_path):
     """Karplus-Strong is a plucked-string model, not a guitar. When a real
-    SoundFont renderer is present we must use it and say which one we used."""
+    SoundFont renderer is present we must use it and say which one we used.
+
+    The engraver is pinned absent here: it outranks FluidSynth (see
+    ``test_preview_prefers_the_engraver_over_fluidsynth``), so without that
+    this test would be asserting about whichever tool happens to be installed.
+    """
     out = str(tmp_path / "p.wav")
+    monkeypatch.setattr(midi_export, "find_engraver", lambda: None)
     monkeypatch.setattr(midi_export, "find_fluidsynth", lambda: "/usr/bin/fluidsynth")
     monkeypatch.setattr(midi_export, "find_soundfont", lambda: "/usr/share/x.sf3")
     called = {}
@@ -126,8 +133,43 @@ def test_preview_prefers_fluidsynth_when_a_soundfont_exists(monkeypatch, tmp_pat
     assert called["cmd"][called["cmd"].index("-g") + 1] == "1.0"
 
 
-def test_preview_falls_back_to_the_built_in_synth_without_a_soundfont(
+def test_preview_prefers_the_engraver_over_fluidsynth(monkeypatch, tmp_path):
+    """One engraver covers both the PDF and the audio, so it wins when present.
+
+    A machine that can print a score can also play one -- there is no reason to
+    install a second tool for the preview, and no reason for the audio path to
+    diverge from the print path.
+    """
+    out = str(tmp_path / "p.wav")
+    monkeypatch.setattr(midi_export, "find_engraver",
+                        lambda: "/usr/bin/mscore")
+    monkeypatch.setattr(midi_export, "find_fluidsynth", lambda: "/usr/bin/fluidsynth")
+    monkeypatch.setattr(midi_export, "find_soundfont", lambda: "/usr/share/x.sf3")
+    used = {}
+
+    def fake_run(cmd, **kw):
+        used["cmd"] = cmd
+        # the output path follows "-o", and for the engraver that is the
+        # *raw* render inside the temp dir, not the caller's out_path
+        out_idx = cmd.index("-o") + 1
+        open(cmd[out_idx], "wb").write(b"RIFF....WAVEfmt " + b"\0" * 64)
+        return type("R", (), {"returncode": 0})()
+
+    monkeypatch.setattr(midi_export.subprocess, "run", fake_run)
+    # the raw render has to survive normalisation, so stub that too
+    monkeypatch.setattr(midi_export, "_normalise_wav",
+                        lambda src, dst: open(dst, "wb").write(
+                            open(src, "rb").read()))
+    backend = render_preview(
+        [PlacedNote(pitch=64, onset=0.0, duration=0.5, string=1, fret=0,
+                    finger=0)], out, tempo=111.1)
+    assert backend.startswith("musescore"), backend
+    assert "fluidsynth" not in used.get("cmd", [""])[0]
+
+
+def test_preview_falls_back_to_the_built_in_synth_with_nothing_installed(
         monkeypatch, tmp_path):
+    monkeypatch.setattr(midi_export, "find_engraver", lambda: None)
     monkeypatch.setattr(midi_export, "find_fluidsynth", lambda: None)
     monkeypatch.setattr(midi_export, "find_soundfont", lambda: None)
     out = str(tmp_path / "p.wav")
@@ -139,9 +181,10 @@ def test_preview_falls_back_to_the_built_in_synth_without_a_soundfont(
 
 
 def test_a_broken_renderer_never_costs_the_preview(monkeypatch, tmp_path):
-    """fluidsynth can fail for a hundred reasons (bad bank, no audio device);
-    the user should still get an audible file."""
+    """Every renderer can fail for a hundred reasons (bad bank, no audio
+    device, a missing binary); the user should still get an audible file."""
     out = str(tmp_path / "p.wav")
+    monkeypatch.setattr(midi_export, "find_engraver", lambda: "/usr/bin/mscore")
     monkeypatch.setattr(midi_export, "find_fluidsynth", lambda: "/usr/bin/fluidsynth")
     monkeypatch.setattr(midi_export, "find_soundfont", lambda: "/bad/x.sf2")
 
@@ -154,6 +197,35 @@ def test_a_broken_renderer_never_costs_the_preview(monkeypatch, tmp_path):
                     finger=0)], out)
     assert backend == "karplus-strong (built-in)"
     assert os.path.exists(out)
+
+
+def test_every_renderer_emits_the_same_wav_format(monkeypatch, tmp_path):
+    """The artifact contract, not the renderer, is what downstream code sees.
+
+    MuseScore writes 32-bit float WAV, which the stdlib ``wave`` module rejects
+    ("unknown format: 3") -- so a reader that worked against the built-in synth
+    would break the day an engraver appeared. Normalising at the source keeps
+    every preview readable by the same code.
+    """
+    import wave
+    import numpy as np
+
+    raw = str(tmp_path / "raw.wav")
+    # a 32-bit float stereo WAV, exactly MuseScore's shape
+    frames = (np.sin(np.linspace(0, 40, 2048)) * 0.5).astype("<f4")
+    stereo = np.stack([frames, frames], axis=1)
+    import soundfile as sf
+    sf.write(raw, stereo, 44100, subtype="FLOAT")
+
+    out = str(tmp_path / "norm.wav")
+    midi_export._normalise_wav(raw, out)
+
+    with wave.open(out, "rb") as w:
+        assert w.getnchannels() == 1
+        assert w.getsampwidth() == 2
+        assert w.getframerate() == 44100
+        pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2")
+    assert pcm.max() > 0, "normalising must not silence the audio"
 
 
 def test_gp5_title_drops_what_the_format_cannot_hold():

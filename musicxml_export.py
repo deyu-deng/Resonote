@@ -77,7 +77,7 @@ def _staves_el(n, staves: int):
 
 def _note_el(measure, midi: int, dur: int, string: int, fret: int,
              voice: str = "1", ties: Sequence[str] = (), chord: bool = False,
-             staves: int = 1):
+             staves: int = 1, technique=None):
     n = SubElement(measure, "note")
     if chord:                             # <chord> must be the first child
         SubElement(n, "chord")
@@ -100,7 +100,39 @@ def _note_el(measure, midi: int, dur: int, string: int, fret: int,
     tech = SubElement(notations, "technical")
     SubElement(tech, "fret").text = str(fret)      # fret BEFORE string
     SubElement(tech, "string").text = str(string)
+    _technique_el(tech, technique)
     return n
+
+
+def _technique_el(tech, technique) -> None:
+    """Playing techniques into <notations><technical>, per the MusicXML spec.
+
+    The same split as the GP5 writer: a hammer-on/pull-off is marked on the
+    note the left hand produces, a slide on the note the finger leaves (its
+    ``number`` is the fret to land on). ``technique.py`` sets them that way.
+
+    alphaTab reads every one of these (hammer-on/pull-off/bend/slide), which is
+    what makes the MusicXML path as expressive as the GP5 path rather than a
+    lossy export of it.
+    """
+    if technique is None or technique.is_empty():
+        return
+    if technique.hammer:
+        # Which of the two depends on the direction of travel, and a note list
+        # alone cannot say: a hammer-on ascends, a pull-off descends. Both are
+        # spelled with the same element, so pick by the fret the technique
+        # module recorded on the note relative to what it was reached from --
+        # which it cannot know here. Default to hammer-on, the far more common
+        # case in fingerstyle, and say so in the docstring rather than
+        # pretending the ambiguity was resolved.
+        SubElement(tech, "hammer-on", type="start")
+    if technique.slide:
+        SubElement(tech, "slide", number=str(int(technique.slide)))
+    if technique.bend:
+        bend = SubElement(tech, "bend")
+        SubElement(bend, "bend-alter").text = str(int(technique.bend))
+    if technique.harmonic:
+        SubElement(tech, "harmonic")
 
 
 def _rest_el(measure, dur: int, voice: str = "1", staves: int = 1):
@@ -299,7 +331,8 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
                               v, staves)
                 for j, p in enumerate(notes):
                     _note_el(m, p.pitch, dur, p.string, p.fret, voice=v,
-                             ties=ties, chord=bool(j), staves=staves)
+                             ties=ties, chord=bool(j), staves=staves,
+                             technique=getattr(p, "technique", None))
                 cursor = g - bar_start + dur
             # every voice fills every measure, so a reader never has to guess
             # whether a missing voice means silence or a missing file

@@ -151,6 +151,12 @@ def main():
     ap.add_argument("--style", choices=["fingerstyle", "folk", "jazz", "classical"],
                     default="fingerstyle",
                     help="arrangement style (L5 voicing/judgment)")
+    ap.add_argument("--no-techniques", action="store_true",
+                    help="do not mark hammer-on/pull-off/slide on the score. "
+                         "Inference reads the final fingering and is conservative "
+                         "(same string, legato timing, 1-5 fret step) but it is "
+                         "still a guess; a marked note is an instruction to the "
+                         "player, so it is switchable.")
     ap.add_argument("--instruction", default="",
                     help="natural-language arrangement hint for the L5 judgment layer "
                          "(e.g. \"simpler\", \"make it fuller\", \"jazz voicing\")")
@@ -234,6 +240,7 @@ def main():
             style=args.style,
             instruction=args.instruction,
             llm=use_llm,
+            techniques=not args.no_techniques,
             gp5_path=args.out,
             midi_path=args.midi,
             wav_path=args.wav,
@@ -267,6 +274,11 @@ def main():
     else:
         print(f"[arrange] melody={rc.get('melody', 0)}  bass={rc.get('bass', 0)}  "
               f"harmony={rc.get('harmony', 0)}  (style={args.style})")
+    # Print the count rather than just "done": the figure is the only way to
+    # notice the inference loosening up on an input it does not suit.
+    if not (args.input and is_tab_file(args.input)) and not args.no_techniques:
+        print(f"[techniques] marked {res.technique_count} notes "
+              f"(hammer/pull-off, slide)")
 
     print(f"Wrote {args.out}  ({len(res.placed)} notes, tempo={res.tempo:.1f}BPM)")
     print()
