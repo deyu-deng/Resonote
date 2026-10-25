@@ -166,6 +166,21 @@ def assign_roles(notes: Sequence[Note], analysis: Optional[AnalysisResult]) -> A
             harmony_in = [h for h in harmony_in if h.pitch >= 55]
             bass_in = low
 
+    # A label that names an instrument is not a role. A solo guitar recording
+    # labels every note "acoustic_guitar", which files them all under harmony
+    # and leaves the arrangement with no melody at all -- and no melody means
+    # no tune, which is the one thing the product exists to produce. So when
+    # nothing was heard that reads as a tune (voice/vocal/lead), the input is
+    # treated as a bare melody line and the accompaniment is derived from the
+    # chord timeline below -- exactly what unlabeled input already does. The
+    # label still earns its keep on real songs, where voice vs guitar vs bass
+    # is the difference between arranging and transcribing.
+    if not melody and (bass_in or harmony_in):
+        for rn in bass_in + harmony_in:
+            rn.role = Role.MELODY
+        melody = bass_in + harmony_in
+        bass_in, harmony_in = [], []
+
     # Derive accompaniment only when nothing real was heard to stand in for it.
     has_bass_stem = bool(bass_in)
     has_other_stem = bool(harmony_in)

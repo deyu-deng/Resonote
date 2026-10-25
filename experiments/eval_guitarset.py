@@ -277,16 +277,17 @@ def score_chords(gt_chords, pred_chords):
 # runner
 # --------------------------------------------------------------------------- #
 
-def run_one(name: str, no_separate: bool = True) -> dict:
+def run_one(name: str, no_separate: bool = True, amt: str = "auto") -> dict:
     from pipeline import run
     gt = load_ground_truth(name)
     audio = os.path.join(FIX, "audio", name + "_mic.wav")
     if not os.path.exists(audio):
         raise SystemExit(f"no audio for {name}; expected {audio}")
 
-    res = run(audio, no_separate=no_separate, gp5_path=None)
+    res = run(audio, no_separate=no_separate, gp5_path=None, amt=amt)
     s = score_file(gt, res.placed, res.tempo)
     s["name"] = name
+    s["amt"] = amt
     s["chord_agreement"] = score_chords(gt["chords"], res.analysis.chords)
     s["beats_gt"] = len(gt["beats"])
     s["beats_pred"] = len(res.analysis.beats)
@@ -297,6 +298,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("names", nargs="*", help="fixture names without extension")
     ap.add_argument("--json", default=None)
+    ap.add_argument("--amt", default="auto",
+                    help="L3 backend (auto / basic-pitch / muscriptor)")
     ap.add_argument("--separate", action="store_true",
                     help="run demucs (default: off -- these are solo guitar "
                          "recordings, there is no vocal/bass stem to find)")
@@ -309,7 +312,7 @@ def main():
     rows = []
     for n in names:
         print(f"[eval] {n} ...", flush=True)
-        rows.append(run_one(n, no_separate=not a.separate))
+        rows.append(run_one(n, no_separate=not a.separate, amt=a.amt))
 
     def cell(r, tag, key):
         v = r.get(tag, {}).get(key)

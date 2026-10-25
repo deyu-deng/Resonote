@@ -66,7 +66,7 @@ $PY web_server.py --port 8000
 | 层 | 职责 | 模块 | 依赖的开源库 |
 |---|---|---|---|
 | L2 | 音源分离（人声/贝斯/其他/鼓） | `separate.py` | **demucs** (MIT) |
-| L3 | 音频→音符（AMT 转写） | `transcribe.py` | **basic-pitch** (Apache-2.0，ONNX 路径)；可选 MuScriptor / YourMT3+ |
+| L3 | 音频→音符（AMT 转写） | `transcribe.py` | **MuScriptor medium**（CC BY-NC-4.0，默认）+ **basic-pitch** (Apache-2.0) 兜底 |
 | L4 | 乐理：节拍/和弦/调性/段落 | `analysis.py` + `beats.py` | librosa (ISC)、**beat_this** (MIT，拍点/重拍) |
 | L5 | 编曲引擎：角色分配/voicing/**判断层** | `arrangement.py` | 自研 + LLM（MiniMax，OpenAI 兼容协议） |
 | L6 | 指法：DP 选(弦,品) + 左手指法 + 防同弦冲突 | `arrange.py` | 自研 |
@@ -182,14 +182,17 @@ $PY experiments/eval_guitarset.py 00_BN1-129-Eb_solo --json out.json
 ```
 
 `fixtures/` 整体 gitignore（混有版权图片），基线数字与下载方式记在
-`experiments/guitarset_baseline.json`。**当前基线（2026-10-25，basic-pitch ONNX）**：
+`experiments/guitarset_baseline.json`。**当前基线（2026-10-25，GuitarSet 6 文件）**：
 
-| 指标 | 值 | 说明 |
+| 指标 | basic-pitch | **MuScriptor medium**（现默认） |
 |---|---|---|
-| 旋律 note F1 | **0.744** | solo 吉他录音上的真实天花板（不是全混音的 0.43） |
-| 指法 string 一致率 | **0.307** | **最大短板**：音高对但弦选错约 70% |
-| 和弦标签一致率 | 0.303 | comp 文件 0.80+，solo 文件 ~0 |
-| tempo 正确（±3%） | 3/6 | 2 个文件严重错（200→100 半速、119→75），已确认是 beat_this 集成 bug |
+| 旋律 note F1 | 0.744 | **0.769** |
+| 整体 note F1 | 0.695 | **0.722** |
+| 和弦标签一致率 | 0.303 | **0.326**（comp 文件 0.91） |
+| 指法 string 一致率 | 0.307 | 0.314 |
+| tempo ±3% 内 | 3/6 | 3/6 |
+
+**要点**：① 指法一致率在两个后端下都是 ~0.31——差距在 L6（我们的 DP）不在 L3，是下一个主攻点；② tempo 两个后端下都错 2/6（JAMS 拍点时间戳已确认真值无误，是 `beats.py` 集成 bug）；③ 唯一回退是 03_Rock2（0.642→0.470），密集摇滚复调是 MuScriptor 已知弱点。
 
 合格的《Melody》基线（分离开启）：1160 音 / 104 小节、同时最多 **4** 音（=拨弦上限）、
 品位跨度平均 **3.8**、超 5 品占比 19%、0 空拍、0 同弦冲突；GP5 与 MusicXML 两条
@@ -285,7 +288,7 @@ git config --global --unset http.proxy && git config --global --unset https.prox
 | **P0** | **eval 集已建（GuitarSet）** | ✅ `experiments/eval_guitarset.py` + `guitarset_baseline.json`。**基线：旋律 F1 0.744 / 指法 string 一致率 0.307 / 和弦 0.303 / tempo 6 错 2**。仍缺中文流行曲的权威谱（版权原因拿不到），GuitarSet 是古典/爵士/放克风格的练习曲，风格覆盖不全 |
 | **P1** | **修 beat_this 的 tempo bug** | eval 实测 6 个文件错 2 个：`04_Jazz1-200-B` 检出 100（正好半速）、`05_BN3-119-G` 检出 75（真值 119）。JAMS `beat_position` 时间戳已确认真值无误 → 是 `beats.py` 的集成问题，不是标注问题。半速错误说明拍点流漏了一半，需要做倍频/半频校正 |
 | **P2** | **修指法选弦（最大短板）** | string 一致率 0.307 意味着音高对但弦选错约 70%。示例：GT 把 57/58 放在低把位跨弦，我们的 DP 全塞在 5 弦 12-13 品。这是「指法舒服」四项里唯一能量化的，也是差距最大的 |
-| P3 | L3 升级 MuScriptor | 需 HF 授权权重（免费）。旋律 F1 从 0.744 往上走主要靠这一步 |
+| P3 | ✅ **L3 已升级 MuScriptor medium** | 旋律 F1 0.744→0.769，overall 0.695→0.722，和弦 0.303→0.326；乐器标签让 L5 角色分配在真实歌曲上生效。`auto` 现在优先 MuScriptor，未安装/未授权时打印提示并降级 basic-pitch。注意：CC BY-NC-4.0 非商业、tokenizer 丢 velocity（固定 100） |
 | P4 | L4 和弦换 madmom 源码装 | solo 文件上一致率 ~0：和弦时间线是从转写音符反推的，单音旋律给不了它信息 |
 | P5 | 五线谱+六线谱同页 | `build_musicxml(staves=2)` 编码已写但 MuseScore 渲成空五线谱 + 浮空数字，需要「staff 1 → 整小节 `<backup>` → staff 2」布局 |
 | P6 | `place_bass` 选八度参考旋律把位 | 消掉剩余超 5 品段落 |

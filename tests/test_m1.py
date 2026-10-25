@@ -21,6 +21,7 @@ from separate import (
 from transcribe import (
     MidiFileBackend, get_backend, get_amt_backend,
     transcribe_audio, yourmt3_available, basic_pitch_available,
+    muscriptor_available,
 )
 
 
@@ -134,7 +135,7 @@ def test_backend_factory():
 
 def test_amt_factory():
     """get_amt_backend returns the right type per kind."""
-    from transcribe import YourMT3Backend, BasicPitchBackend
+    from transcribe import YourMT3Backend, BasicPitchBackend, MuScriptorBackend
 
     bp = get_amt_backend("basic-pitch")
     assert isinstance(bp, BasicPitchBackend)
@@ -142,8 +143,15 @@ def test_amt_factory():
     ym = get_amt_backend("yourmt3")
     assert isinstance(ym, YourMT3Backend)
 
+    # "auto" prefers MuScriptor when it is installed (the eval shows it ahead
+    # and its instrument labels are what make role assignment work), and only
+    # then YourMT3+, then Basic-Pitch. The order is a preference, not a
+    # guarantee: a fresh clone without the gated weights still gets a working
+    # backend, which transcribe_audio handles with a printed fallback.
     auto = get_amt_backend("auto")
-    if yourmt3_available():
+    if muscriptor_available():
+        assert isinstance(auto, MuScriptorBackend)
+    elif yourmt3_available():
         assert isinstance(auto, YourMT3Backend)
     else:
         assert isinstance(auto, BasicPitchBackend)

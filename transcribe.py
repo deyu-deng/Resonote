@@ -306,35 +306,34 @@ class MuScriptorBackend(TranscriptionBackend):
                     "MuScriptor is not installed. Run: pip install muscriptor\n"
                     "Its weights are gated: accept the license at\n"
                     "  https://huggingface.co/MuScriptor/muscriptor-medium\n"
-                    "then set HF_TOKEN (see requirements.txt)."
+                    "then set HF_TOKEN (see .env; hf-mirror.com works as\n"
+                    "  HF_ENDPOINT where huggingface.co is unreachable)."
                 ) from e
             MuScriptorBackend._MODELS[self._size] = TranscriptionModel.load_model(
                 self._size)
         return MuScriptorBackend._MODELS[self._size]
 
     def transcribe(self, path: str) -> list[Note]:
-        import io
-        import pretty_midi
-        midi_bytes = self._model().transcribe_to_midi(path)
-        pm = pretty_midi.PrettyMIDI(io.BytesIO(midi_bytes))
+        # 0.4.0 streams note events directly, and each end event carries its
+        # start event -- no MIDI round-trip, and the instrument label arrives
+        # on the event itself ("acoustic_guitar", "voice", ...), which is what
+        # L5's role assignment has been guessing at.
+        #
+        # Velocity is fixed at 100 on purpose: MuScriptor's tokenizer drops it
+        # (a documented limitation of the released models), so there is no
+        # dynamics information to preserve. Callers that read velocity for
+        # role or dynamics decisions need to know it is constant here.
+        from muscriptor import events as _ev
         notes: list[Note] = []
-        for tid, instr in enumerate(pm.instruments):
-            if instr.is_drum or not instr.notes:
-                continue            # a drum hit has no pitch to put on a string
-            # Prefer the name the model wrote on the track ("voice") over the
-            # GM table's name for the same program number, which is "Choir
-            # Aahs" for program 52 -- anything matching the melody by the word
-            # "voice" silently finds nothing if the GM name is used instead.
-            label = (instr.name or "").strip() or \
-                pretty_midi.program_to_instrument_name(instr.program)
-            for n in instr.notes:
+        for event in self._model().transcribe(path):
+            if isinstance(event, _ev.NoteEndEvent):
+                s = event.start_event
                 notes.append(Note(
-                    pitch=n.pitch,
-                    onset=float(n.start),
-                    duration=max(0.05, float(n.end - n.start)),
-                    velocity=int(n.velocity),
-                    instrument=label.lower(),
-                    track_id=tid,
+                    pitch=int(s.pitch),
+                    onset=float(s.start_time),
+                    duration=max(0.05, float(event.end_time - s.start_time)),
+                    velocity=100,
+                    instrument=str(s.instrument).lower(),
                 ))
         notes.sort(key=lambda x: (x.onset, -x.pitch))
         return notes
@@ -375,11 +374,14 @@ def get_amt_backend(kind: str = "auto") -> TranscriptionBackend:
       "muscriptor"  — MuScriptor (labels instruments; needs gated HF weights)
       "yourmt3"     — force YourMT3+ (raises at transcribe time if unconfigured)
       "basic-pitch" — force Basic-Pitch
-      "auto"        — YourMT3+ if installed, else Basic-Pitch
+      "auto"        — MuScriptor if installed, else Basic-Pitch
 
-    "auto" deliberately does not pick MuScriptor: its weights are gated, so an
-    unattended run must not start by failing on a license page. Ask for it by
-    name.
+    "auto" prefers MuScriptor now that the eval shows it ahead (melody note F1
+    0.769 vs 0.744 on GuitarSet, and the instrument labels are what make L5's
+    role assignment work on real songs). It still only *prefers* it: if the
+    package is missing -- the common case for a fresh clone of an open-source
+    repo, since the weights are gated -- the run falls back to Basic-Pitch and
+    says so, rather than failing on a license page.
     """
     if kind == "yourmt3":
         return YourMT3Backend()
@@ -388,8 +390,14 @@ def get_amt_backend(kind: str = "auto") -> TranscriptionBackend:
     if kind == "basic-pitch":
         return BasicPitchBackend()
     if kind == "auto":
+        if muscriptor_available():
+            return MuScriptorBackend()
         if yourmt3_available():
             return YourMT3Backend()
+        print("[amt] MuScriptor not installed; using Basic-Pitch. For the "
+              "better transcription: pip install muscriptor, then accept the "
+              "license at huggingface.co/MuScriptor/muscriptor-medium and set "
+              "HF_TOKEN in .env")
         return BasicPitchBackend()
     raise ValueError(f"unknown AMT backend: {kind}")
 
@@ -446,8 +454,29 @@ def transcribe_audio(
     # / drums), which is the job demucs was doing here -- and it needs the full
     # mix to do it. Feeding it one stem at a time would discard the labels that
     # make it useful and pay the model once per stem.
-    if amt == "muscriptor":
-        return MuScriptorBackend().transcribe(path)
+    if amt in ("muscriptor", "auto") and (
+            amt == "muscriptor" or muscriptor_available()):
+        try:
+            return MuScriptorBackend().transcribe(path)
+        except Exception as e:
+            # A fresh clone has the package (if pip install succeeded) but not
+            # necessarily the gated weights or an accepted licence, and a
+            # missing HF token fails the same way. That must cost the user a
+            # note about the quality, not the whole run.
+            print(f"[amt] MuScriptor failed ({type(e).__name__}: {e}); "
+                  f"falling back to Basic-Pitch. The transcription will be "
+                  f"weaker and unlabeled -- see README §4 to set it up.")
+            if amt == "muscriptor":
+                raise
+            # the stem path below resolves "auto" again; don't let it pick
+            # the backend that just failed
+            amt = "basic-pitch"
+    elif amt == "auto":
+        print("[amt] MuScriptor not installed; using Basic-Pitch. For the "
+              "better transcription: pip install muscriptor, then accept the "
+              "license at huggingface.co/MuScriptor/muscriptor-medium and set "
+              "HF_TOKEN in .env")
+        amt = "basic-pitch"
 
     # L2: separate
     sep_kind = "auto" if use_separation else "passthrough"
