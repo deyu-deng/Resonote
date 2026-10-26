@@ -81,10 +81,12 @@ pytest
 # 可选的 Python 包：故意没有默认装
 #
 #   muscriptor     2026 年最强的开源转写（多乐器 F1 47.8，对比 YourMT3+ 21.9）。
-#                  已经装进 .venv 了，但**用不了**：它的模型权重要先用
-#                  HuggingFace 账号在网页上点"接受条款"，再在本机登录一次
-#                  （uvx hf auth login）。所以还没接进代码。
-#                  另外权重条款是"禁止商用"，将来真要发行必须换掉。
+#                  已接进 transcribe.py（默认 backend）。**权重是 CC BY-NC-4.0
+#                  （禁止商用），代码才是 MIT**——"open weights" 不等于能拿来卖。
+#                  所以 get_amt_backend 里有一张 BACKEND_LICENSE 表：
+#                  RESONOTE_COMMERCIAL=1 时 auto 会跳过它退回 basic-pitch，
+#                  显式指定则直接报错。见 docs/tech-route-2026-10.md §3.1。
+#                  另外权重需在网页接受条款 + 本机 HF 登录，tokenizer 丢 velocity。
 #   rmvpe-onnx     人声/贝斯这种"一次只有一个音"的声部，用音高跟踪比用
 #                  basic_pitch 准得多，而且许可干净（Apache-2.0）、体积小。
 #                  这是 L3 剩下最划算的一刀。

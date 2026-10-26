@@ -155,6 +155,35 @@ def test_amt_factory():
         assert isinstance(auto, YourMT3Backend)
     else:
         assert isinstance(auto, BasicPitchBackend)
+
+
+def test_a_build_for_sale_refuses_noncommercial_weights(monkeypatch):
+    """MuScriptor's code is MIT; its *weights* are CC BY-NC 4.0.
+
+    "Open weights" in a paper says nothing about selling the output, and a
+    release build that ships the checkpoints is exactly what NC forbids. The
+    licence therefore lives in the backend registry and is enforced, not in a
+    README paragraph someone has to remember on release day.
+    """
+    import pytest
+    from transcribe import (
+        BasicPitchBackend, MuScriptorBackend, backend_is_commercial,
+        get_amt_backend,
+    )
+
+    assert backend_is_commercial("basic-pitch") is True, "Apache-2.0"
+    assert backend_is_commercial("muscriptor") is False, "CC BY-NC"
+
+    monkeypatch.setenv("RESONOTE_COMMERCIAL", "1")
+    # "auto" must not pick the non-commercial backend ...
+    assert isinstance(get_amt_backend("auto"), BasicPitchBackend)
+    # ... and asking for it by name must fail, not quietly downgrade
+    with pytest.raises(ValueError, match="non-commercial|CC-BY-NC"):
+        get_amt_backend("muscriptor")
+
+    monkeypatch.delenv("RESONOTE_COMMERCIAL")
+    if muscriptor_available():
+        assert isinstance(get_amt_backend("auto"), MuScriptorBackend)
     print("OK: AMT backend factory")
 
 

@@ -5,7 +5,7 @@
 - **输入**：mp3/wav 音频、MIDI、Guitar Pro 3/4/5（.gp3/.gp4/.gp5/.gtp）、ASCII 文本谱（.txt/.tab）
 - **输出**：`.gp5`（编辑）、`.musicxml`（标准交换）、MIDI、WAV 试听、HTML 预览、PDF（出版级）
 - **核心思路**：好谱子是**减法**——分离出主旋律 + 低音支撑 + 少量和声点缀，而不是复刻整曲音频
-- 测试：**288 个**（`pytest tests/`）——Windows 端实测全绿
+- 测试：**289 个**（`pytest tests/`）——Windows 端实测全绿
 - **eval**：`experiments/eval_guitarset.py` 拿 GuitarSet（CC BY 4.0，真实木吉他 + 每音的弦/品标注）打真实分，基线见 `experiments/guitarset_baseline.json`
 
 ---
@@ -148,7 +148,7 @@ LLM edit: drop harmony = 1.06（为了突出主旋律，和声应点缀少而精
 
 ```bash
 # 1. 全量测试
-$PY -m pytest tests/ -q                         # 288 个
+$PY -m pytest tests/ -q                         # 289 个
 
 # 2. 可弹性核验（同时音数 / 品位跨度——人手只有 4-5 品）
 $PY experiments/verify_playability.py [产物.gp5]   # 默认取 runs/ 下最新
@@ -298,21 +298,26 @@ git config --global --unset http.proxy && git config --global --unset https.prox
 
 在那之前用逐次覆盖绕过，不改全局配置：`GIT_CONFIG_PARAMETERS="'http.proxy=' 'https.proxy='" brew update`
 
-**待办（按 2026-10-25 收敛后的路线重排）**：
+**待办（2026-10-26 复核后重排；完整证据见 `docs/tech-route-2026-10.md`）**：
+
+> 那次复核的结论是**架构不变**：能装得上、有版本号的东西我们一个都没落后（全部 pip 依赖都是 PyPI 最新）。
+> 真正卡住路线的是三件事——**许可、延迟、和弦**，都比"换个更准的模型"更硬。
 
 | 优先级 | 事项 | 说明 |
 |---|---|---|
+| **P0** | **延迟：CPU 上 2.35× 实时** | 实测 30 s 片段纯推理 70.5 s，全曲 269 s 约 **10.5 分钟**（24 核 / 无 CUDA）。这是产品化的硬门槛，比精度严重。路线：GPU 化（首选，同模型 10-30×）→ 异步任务队列 → 换小模型（需先有数字）。**不为了速度换模型。** |
+| **P0** | **许可：MuScriptor 权重 CC BY-NC-4.0** | 代码 MIT、权重禁商用（2026-10-26 核实）。已落成 `BACKEND_LICENSE` + `RESONOTE_COMMERCIAL=1`：auto 自动退回 basic-pitch，显式指定则报错。**缺的是 E2：商用档到底掉多少分**（GuitarSet overall 0.640 vs 0.722） |
 | **P0** | **eval 集已建（GuitarSet）** | ✅ `experiments/eval_guitarset.py` + `guitarset_baseline.json`。**基线：旋律 F1 0.744 / 指法 string 一致率 0.307 / 和弦 0.303 / tempo 6 错 2**（指法一列是 M21 之前的端到端旧值，见 §5 要点①）。仍缺中文流行曲的权威谱（版权原因拿不到），GuitarSet 是古典/爵士/放克风格的练习曲，风格覆盖不全 |
 | **P1** | ✅ **tempo：网格破损已修，整数倍半速判定为不可修** | 6 错 2 → **4/6 正确**。`05_BN3` 根因是 beat_this **丢了一半拍**（IBI 0.26-2.34，IQR/中位 0.60），`beats._base_period()` 按自身 IBI 的整数倍结构重建到 120.0（真值 119），固定容差下 note F1 0.462→0.619。**`04_Jazz1` 的 2× 半速判定为不可修**：网格规整 ⇒ 无内部证据；中点 onset 强度判据会误伤两个本来正确的 comp 文件（比值 1.00/0.81）。它音符落点其实很好（中位误差 19.9ms），错的只是记谱（小节长度翻倍） |
 | **P2** | ✅ **指法选弦已换代（M21）** | 旧 DP 只最小化"相邻两音移动距离"，没有"手位"这个概念，所以在 GuitarSet 自己的音符上也只有 0.611 落对弦。换成 Viterbi over (手位 p∈0..19, 弦) 后 **0.819**（120 段留出集 / 17597 音），最大权重是 `shift`——"待在一个把位"比其他所有考虑加起来都重要。剩下 18% 主要在：**同一音符的多弦选择本身无解**（GT 里同一 pitch 在不同段落用不同弦，靠的是乐句/习惯，特征里没有乐句），以及端到端数字尚未重测（缺 GuitarSet 音频） |
 | P3 | ✅ **L3 已升级 MuScriptor medium** | 旋律 F1 0.744→0.769，overall 0.695→0.722，和弦 0.303→0.326；乐器标签让 L5 角色分配在真实歌曲上生效。`auto` 现在优先 MuScriptor，未安装/未授权时打印提示并降级 basic-pitch。注意：CC BY-NC-4.0 非商业、tokenizer 丢 velocity（固定 100） |
-| P4 | L4 和弦换 madmom 源码装 | solo 文件上一致率 ~0：和弦时间线是从转写音符反推的，单音旋律给不了它信息 |
+| P4 | **L4 和弦改走音频侧模型**（先试 ChordSync） | madmom 已死（见下）。和弦一致率 0.303 是**信息缺失**不是算法差：时间线是从转写音符反推的，单音旋律给不了它信息。候选里唯一"立刻能试"的是 ChordSync（SMC 2024，MIT，仓库内带 `chordsync_v.0.1.0.ckpt`）；ChordFormer（2025）更晚但没放代码。验收线：GuitarSet 和弦一致率 **0.303 → >0.45** |
 | P5 | 五线谱+六线谱同页 | `build_musicxml(staves=2)` 编码已写但 MuseScore 渲成空五线谱 + 浮空数字，需要「staff 1 → 整小节 `<backup>` → staff 2」布局 |
 | P6 | `place_bass` 选八度参考旋律把位 | 消掉剩余超 5 品段落 |
 | P7 | ✅ 技法记号渲染通路 | **已做（M18）**：`Technique` 字段 + GP5 `NoteEffect` + MusicXML `<technical>`，`--no-techniques` 可关。**音频侧推断（哪些音其实是滑音）仍未做**—— GuitarSet 的 `pitch_contour` 里有连续滑音，可作将来 ground truth |
 | P8 | 单乐器改走 f0 | `rmvpe-onnx` 0.2.3 在 PyPI（MIT） |
 
-**已核实为死路 / 不要碰**：madmom（PyPI 停在 2018，3.10+ 装不上，许可证暧昧）、YourMT3+（`yourmt3-plus` 在 PyPI 404，上游仓库 2024-11 冻结）、MR-MT3（无官方实现）、TuxGuitar（无头 CLI 不存在，PDF 只在 GUI 里）、alphaTab 做印刷（**没有分页**，官方文档自己写着 "no strict print-page display yet"）、abjad 3.31 与 librosa 1.0（都要 Python ≥3.12，我们是 3.11）。
+**已核实为死路 / 不要碰**：madmom（PyPI 停在 2018，3.10+ 装不上，许可证暧昧）、YourMT3+（`yourmt3-plus` 在 PyPI 404，上游仓库 2024-11 冻结）、MR-MT3（无官方实现）、TuxGuitar（无头 CLI 不存在，PDF 只在 GUI 里）、alphaTab 做印刷（**没有分页**，官方文档自己写着 "no strict print-page display yet"）、**TART（ISMIR 2026）**（架构与我们同构、数字也好看，但**论文页无代码无权重**，且它做的是"把吉他录音转成谱"不是"把一首歌编成一把吉他"——后者才是产品，分道扬镳在 L5）、**端到端 audio→tab 替代整条管线**（同前一条：L5 的减法编配无处安放）。
 
 **未解决**：`transcribe.py` 的 YourMT3 后端（38 处引用、被 test_m1 断言）与 `analysis.py` 的 madmom 后端（34 处引用）都是**不可能被满足的扩展点**——前者上游冻结且 PyPI 无此包，后者装不上 3.10+。它们目前能优雅失败，所以没在其它改动里顺手删；清理需要单独一次，连测试一起改。另：整曲混音转写 F1≈0.43（2026 年流行多轨的客观基线只有 onset F1≈29%，所以天花板在 L3 不在编曲），但 **solo 吉他录音上实测 F1≈0.74**（GuitarSet eval）——这两个数字不矛盾，是不同输入难度；Web 无鉴权；**downbeat 已检测到但还没被用上**——`beats.py` 现在从波形取回拍点和重拍，但小节线仍锚在第一个音上，`analysis._build_bars` 与两个导出器的 anchor 都还没读 `analysis.downbeats`。
 

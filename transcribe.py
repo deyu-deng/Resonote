@@ -367,6 +367,46 @@ def basic_pitch_available() -> bool:
         return False
 
 
+# --------------------------------------------------------------------------- #
+#  What the weights are licensed under                                        #
+# --------------------------------------------------------------------------- #
+# The *code* of these backends is not the constraint; the weights are.
+# MuScriptor's code is MIT, but the released checkpoints are CC BY-NC 4.0 --
+# non-commercial. A build that is sold cannot ship them, and that has to be a
+# property of the code rather than a paragraph in the README that whoever cuts
+# the release has to remember. Set ``RESONOTE_COMMERCIAL=1`` and "auto" refuses
+# every backend whose weights forbid it, and an explicit ask for one fails
+# loudly instead of quietly shipping the wrong licence.
+#
+# Verified 2026-10-26 against the model cards, not the papers: the papers say
+# "open weights", which is true and says nothing about commercial use.
+BACKEND_LICENSE = {
+    "muscriptor": ("CC-BY-NC-4.0", False),
+    "basic-pitch": ("Apache-2.0", True),
+    "yourmt3": ("unknown", False),
+}
+
+
+def backend_is_commercial(kind: str) -> bool:
+    """May this backend's *weights* be shipped in a commercial product?"""
+    return BACKEND_LICENSE.get(kind, ("unknown", False))[1]
+
+
+def commercial_only() -> bool:
+    return os.environ.get("RESONOTE_COMMERCIAL", "").strip().lower() in (
+        "1", "true", "yes")
+
+
+def _refuse_noncommercial(kind: str) -> None:
+    """Fail loudly when a build for sale explicitly asks for NC weights."""
+    if commercial_only() and not backend_is_commercial(kind):
+        lic = BACKEND_LICENSE.get(kind, ("unknown", False))[0]
+        raise ValueError(
+            f"{kind} weights are {lic} and RESONOTE_COMMERCIAL=1 is set; "
+            f"use --amt basic-pitch, or unset RESONOTE_COMMERCIAL if this "
+            f"build is not for sale")
+
+
 def get_amt_backend(kind: str = "auto") -> TranscriptionBackend:
     """Pick an AMT backend for audio transcription.
 
@@ -374,7 +414,7 @@ def get_amt_backend(kind: str = "auto") -> TranscriptionBackend:
       "muscriptor"  — MuScriptor (labels instruments; needs gated HF weights)
       "yourmt3"     — force YourMT3+ (raises at transcribe time if unconfigured)
       "basic-pitch" — force Basic-Pitch
-      "auto"        — MuScriptor if installed, else Basic-Pitch
+      "auto"        — MuScriptor if installed and allowed, else Basic-Pitch
 
     "auto" prefers MuScriptor now that the eval shows it ahead (melody note F1
     0.769 vs 0.744 on GuitarSet, and the instrument labels are what make L5's
@@ -382,22 +422,33 @@ def get_amt_backend(kind: str = "auto") -> TranscriptionBackend:
     package is missing -- the common case for a fresh clone of an open-source
     repo, since the weights are gated -- the run falls back to Basic-Pitch and
     says so, rather than failing on a license page.
+
+    Under ``RESONOTE_COMMERCIAL=1`` the preference inverts: MuScriptor's
+    weights are CC BY-NC, so a build that may be sold falls back to
+    Basic-Pitch (Apache-2.0) instead.
     """
     if kind == "yourmt3":
         return YourMT3Backend()
     if kind == "muscriptor":
+        _refuse_noncommercial("muscriptor")
         return MuScriptorBackend()
     if kind == "basic-pitch":
         return BasicPitchBackend()
     if kind == "auto":
-        if muscriptor_available():
+        if muscriptor_available() and not (
+                commercial_only() and not backend_is_commercial("muscriptor")):
             return MuScriptorBackend()
         if yourmt3_available():
             return YourMT3Backend()
-        print("[amt] MuScriptor not installed; using Basic-Pitch. For the "
-              "better transcription: pip install muscriptor, then accept the "
-              "license at huggingface.co/MuScriptor/muscriptor-medium and set "
-              "HF_TOKEN in .env")
+        if muscriptor_available():
+            print("[amt] RESONOTE_COMMERCIAL=1: MuScriptor's weights are "
+                  "CC-BY-NC-4.0 (non-commercial), so using Basic-Pitch "
+                  "(Apache-2.0) instead.")
+        else:
+            print("[amt] MuScriptor not installed; using Basic-Pitch. For the "
+                  "better transcription: pip install muscriptor, then accept "
+                  "the license at huggingface.co/MuScriptor/muscriptor-medium "
+                  "and set HF_TOKEN in .env")
         return BasicPitchBackend()
     raise ValueError(f"unknown AMT backend: {kind}")
 
@@ -454,8 +505,12 @@ def transcribe_audio(
     # / drums), which is the job demucs was doing here -- and it needs the full
     # mix to do it. Feeding it one stem at a time would discard the labels that
     # make it useful and pay the model once per stem.
-    if amt in ("muscriptor", "auto") and (
-            amt == "muscriptor" or muscriptor_available()):
+    muscriptor_allowed = muscriptor_available() and not (
+        commercial_only() and not backend_is_commercial("muscriptor"))
+    if amt == "muscriptor":
+        _refuse_noncommercial("muscriptor")
+    if amt in ("muscriptor", "auto") and (amt == "muscriptor"
+                                          or muscriptor_allowed):
         try:
             return MuScriptorBackend().transcribe(path)
         except Exception as e:
