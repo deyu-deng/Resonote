@@ -1,21 +1,29 @@
 """Guitar arrangement + fingering layer.
 
 L5 (arrangement engine in ``arrangement.py``) decides ROLES + VOICING + the
-judgment layer. This module turns that decision into concrete (string, fret,
-finger) positions:
+judgment layer. L6 turns that decision into concrete (string, fret, finger)
+positions -- ``fingering.py`` since M21, one Viterbi decode over every role at
+once, with weights fitted on GuitarSet rather than argued about.
 
-  * MELODY  -> smooth single-line dynamic-programming fingering (the original core)
-  * BASS    -> root placed low on the neck (strings 5/6)
-  * HARMONY -> blocked chord voicing across middle strings
+This module is what runs *after* that decode, and it is not bookkeeping:
 
-The whole thing stays backward compatible: ``arrange(notes)`` with no analysis
-still just fingers the melody (used by the e2e test and the old CLI path).
+  * ``enforce_playability`` -- narrow a hand span that no hand can make, by
+    re-voicing or subtracting decoration (melody and bass are never dropped)
+  * ``_resolve_string_collisions`` -- one string, one fret at a time, over the
+    whole time a note sounds, with melody > bass > harmony deciding who yields
+
+``finger_melody`` / ``place_bass`` / ``place_harmony`` are the pre-M21 code.
+``arrange()`` no longer calls them; ``finger_melody`` survives as the baseline
+that ``experiments/eval_fingering.py`` and ``tests/test_m21_fingering.py``
+measure the new model against, so a regression has to beat it on a player's
+real fingers rather than on a synthetic line.
 """
 
 from typing import List
 
 from models import PlacedNote
 from arrangement import build_arrangement
+from fingering import finger as _finger_notes
 
 # Standard tuning. string 1 = high E (thinnest), string 6 = low E (thickest).
 OPEN_MIDI = {1: 64, 2: 59, 3: 55, 4: 50, 5: 45, 6: 40}
@@ -289,12 +297,119 @@ def enforce_playability(placed: List[PlacedNote], tempo: float,
     return [p for p in placed if id(p) not in drop]
 
 
+# Who keeps the string when two notes want it. Melody first: it is the line
+# the product promises to get right. Bass second: it is the harmonic floor and
+# has the fewest places to live anyway. Harmony is decoration and always the
+# one that steps aside -- the same subtraction ``enforce_playability`` makes
+# when a hand cannot reach, made here for a string that is already taken.
+_ROLE_PRIORITY = {"melody": 0, "bass": 1}
+
+
+def _priority(role: str) -> int:
+    return _ROLE_PRIORITY.get(role, 2)
+
+
+def _string_free(note: PlacedNote, string: int,
+                 placed: List[PlacedNote], keep: tuple) -> bool:
+    """Is ``string`` free for the *whole* of ``note``'s sounding window?
+
+    Whole window, not just its onset: a note placed on a string a longer note
+    still holds is exactly the defect this module exists to prevent.
+    """
+    a0 = note.onset
+    a1 = note.onset + max(note.duration, 1e-6)
+    for q in placed:
+        if q is note or any(q is k for k in keep) or q.string != string:
+            continue
+        b0 = q.onset
+        b1 = q.onset + max(q.duration, 1e-6)
+        if a0 < b1 - 1e-9 and b0 < a1 - 1e-9:
+            return False
+    return True
+
+
+def _neighbour_frets(note: PlacedNote, placed: List[PlacedNote],
+                     keep: tuple):
+    """Frets of the notes that sound at the same time as ``note``."""
+    a0 = note.onset
+    a1 = note.onset + max(note.duration, 1e-6)
+    frets = []
+    for q in placed:
+        if q is note or any(q is k for k in keep) or q.fret <= 0:
+            continue
+        b0 = q.onset
+        b1 = q.onset + max(q.duration, 1e-6)
+        if a0 < b1 - 1e-9 and b0 < a1 - 1e-9:
+            frets.append(q.fret)
+    return (min(frets), max(frets)) if frets else (None, None)
+
+
+def _step_aside(note: PlacedNote, placed: List[PlacedNote],
+                keep: tuple, max_span: int = 5):
+    """Another string for a note that has to give way, or ``None``.
+
+    Two conditions, and the second is the one that matters. The string must be
+    free for the whole sounding window (a note placed where a longer note still
+    rings is the defect this module exists to prevent), and the new fret must
+    stay within one hand of everything else that sounds with it. Without that
+    second test the search happily "solves" a collision by throwing a chord
+    tone to the 15th fret -- legal in the file, unplayable at the guitar.
+    A decoration with nowhere to go is subtracted, not exiled.
+    """
+    lo, hi = _neighbour_frets(note, placed, keep=())
+    best = None
+    for s, f in candidate_positions(note.pitch):
+        if s == note.string or not _string_free(note, s, placed, keep):
+            continue
+        if f and lo is not None and max(hi, f) - min(lo, f) > max_span:
+            continue
+        key = (abs(f - note.fret), abs(s - note.string))
+        if best is None or key < best[0]:
+            best = (key, (s, f))
+    return best[1] if best else None
+
+
+def _clear_string(p: PlacedNote, active: List[PlacedNote],
+                  placed: List[PlacedNote], dropped: list) -> bool:
+    """Make ``p.string`` free by moving the notes that should yield to it.
+
+    Returns True when the string is p's. A decoration that cannot step aside
+    is subtracted rather than left to displace the melody -- the alternative
+    is what the exporters used to do to each other, quietly disagreeing.
+    """
+    for _guard in range(8):
+        blockers = [a for a in active if a.string == p.string]
+        if not blockers:
+            return True
+        a = max(blockers, key=lambda x: _priority(x.role))
+        if _priority(a.role) <= _priority(p.role):
+            return False                    # the melody does not yield to bass
+        alt = _step_aside(a, placed, keep=(p,))
+        if alt is not None:
+            a.string, a.fret = alt
+        elif _priority(a.role) >= 2:        # decoration: subtract it
+            active.remove(a)
+            dropped.append(a)
+        else:
+            return False
+    return not any(a.string == p.string for a in active)
+
+
 def _resolve_string_collisions(placed: List[PlacedNote]) -> List[PlacedNote]:
-    """No two notes sounding at the same instant may share a string.
+    """No two notes may share a string while either of them is sounding.
 
     One string can only be fretted in one place at a time, so a collision is
-    both unplayable and illegal in GP5 (it corrupts the file). Move the
-    conflicting note to the nearest free string where its pitch is playable.
+    both unplayable and illegal in GP5 (it corrupts the file). This used to
+    look only at notes starting at the same instant, which let a note land on
+    a string a longer note two steps back was still holding -- a tab that
+    looks fine beat by beat and cannot be played. It now walks the notes in
+    time order carrying the strings that are still ringing.
+
+    Who moves is decided by role, not by who happens to be processed last. A
+    three-second chord tone on string 3 must not push the melody onto the 12th
+    fret of string 4 just because it started earlier: the decoration yields,
+    and if it cannot, it is dropped. Melody and bass are only ever moved by
+    each other.
 
     Some pitches cannot be moved: below the 5th string's open pitch there is
     exactly one string that can sound them, so a collision down there is
@@ -305,30 +420,53 @@ def _resolve_string_collisions(placed: List[PlacedNote]) -> List[PlacedNote]:
     .musicxml that disagreed by a semitone and looked self-consistent in each.
     Unplayable notes are dropped here, once, so every writer sees one list.
     """
-    by_onset: dict = {}
-    for p in placed:
-        by_onset.setdefault(round(p.onset, 4), []).append(p)
-
+    order = sorted(range(len(placed)),
+                   key=lambda i: (round(placed[i].onset, 4),
+                                  placed[i].role != "melody",
+                                  placed[i].pitch))
+    active: List[PlacedNote] = []
     dropped = []
-    for _, grp in by_onset.items():
-        used: dict = {}
-        for p in sorted(grp, key=lambda x: (x.role != "melody", x.string)):
-            if p.string not in used:
-                used[p.string] = p
-                continue
-            free = [(s, f) for (s, f) in candidate_positions(p.pitch)
-                    if s not in used]
-            if free:
-                s, f = min(free, key=lambda c: abs(c[0] - p.string))
-                p.string, p.fret = s, f
-                used[s] = p
-            else:
-                dropped.append(p)       # only one string can play it, and it
-                                        # is already taken
+    for i in order:
+        p = placed[i]
+        t = p.onset
+        active = [a for a in active
+                  if a.onset + max(a.duration, 1e-6) > t + 1e-9]
+        if any(a.string == p.string for a in active):
+            if not _clear_string(p, active, placed, dropped):
+                used = {a.string for a in active}
+                free = [(s, f) for (s, f) in candidate_positions(p.pitch)
+                        if s not in used]
+                if free:
+                    s, f = min(free, key=lambda c: (abs(c[1] - p.fret),
+                                                    abs(c[0] - p.string)))
+                    p.string, p.fret = s, f
+                else:
+                    dropped.append(p)   # only one string can play it, and it
+                    continue            # is already taken
+        active.append(p)
+
     # identity, not equality: PlacedNote is a dataclass, so two genuinely
     # different notes with the same fields must not be dropped together
     drop_ids = {id(p) for p in dropped}
     return [p for p in placed if id(p) not in drop_ids]
+
+
+class _Tagged:
+    """A note reduced to what the fingering model reads, plus its L5 role."""
+
+    __slots__ = ("pitch", "onset", "duration", "role")
+
+    def __init__(self, rn, role: str):
+        self.pitch, self.onset, self.duration = rn.pitch, rn.onset, rn.duration
+        self.role = role
+
+
+def _tagged(arr) -> List[_Tagged]:
+    return [_Tagged(rn, role)
+            for group, role in ((arr.melody, "melody"),
+                                (arr.bass, "bass"),
+                                (arr.harmony, "harmony"))
+            for rn in group]
 
 
 def arrange(notes,
@@ -357,17 +495,11 @@ def arrange(notes,
     arr = build_arrangement(notes, analysis, instructions, backend, style,
                             edits_file=edits_file)
 
-    # Finger the accompaniment FIRST so we know which strings it occupies,
-    # then keep the melody off those strings at overlapping instants.
-    accomp = place_bass(arr.bass) + place_harmony(arr.harmony)
-    occ = [(p.onset, p.onset + p.duration, p.string) for p in accomp]
-    melody_sorted = sorted(arr.melody, key=lambda n: n.onset)
-    forbidden = [{s for (a0, a1, s) in occ if a0 <= mn.onset < a1}
-                 for mn in melody_sorted]
-
-    placed: List[PlacedNote] = []
-    placed += finger_melody(melody_sorted, forbidden)
-    placed += accomp
+    # L6: one fingering model over every note. The roles L5 decided are tags,
+    # not instructions about where to play -- the model was fitted on how
+    # guitarists actually move a left hand, and a low bass note has no choice
+    # of string anyway, so it lands low without being told to.
+    placed: List[PlacedNote] = _finger_notes(_tagged(arr))
 
     placed.sort(key=lambda p: (round(p.onset, 4), p.pitch))
 

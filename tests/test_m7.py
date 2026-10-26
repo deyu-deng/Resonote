@@ -8,6 +8,8 @@ Covers:
   * make_llm_fn() hits an OpenAI-compatible endpoint via stdlib urllib (mocked)
 """
 import json
+import os
+from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -28,10 +30,39 @@ def _arr(backend="rules"):
 
 
 # --- env detection ------------------------------------------------------- #
+@contextmanager
+def _llm_env(**overrides):
+    """An environment holding exactly the given ``RESONOTE_*`` variables.
+
+    ``patch.dict(os.environ, ...)`` is the obvious way to write this and it is
+    a trap: on exit it puts the *whole* environment back, and ``os.environ``
+    refuses to hold a value longer than 32767 characters. A launcher that
+    exports a big config blob (some IDEs do) therefore turns every test that
+    touches the environment into a ValueError *in teardown*, after the
+    assertions passed -- the suite goes red for a reason that has nothing to
+    do with the code under test. Only our own keys are in scope here, so only
+    they are touched.
+    """
+    saved = {k: v for k, v in os.environ.items() if k.startswith("RESONOTE_")}
+    for k in saved:
+        del os.environ[k]
+    os.environ.update(overrides)
+    try:
+        yield
+    finally:
+        for k in [k for k in os.environ if k.startswith("RESONOTE_")]:
+            del os.environ[k]
+        os.environ.update(saved)
+
+
+def _no_llm_env():
+    return _llm_env()
+
+
 def test_is_llm_configured_env():
-    with patch.dict(arrangement.os.environ, {}, clear=True):
+    with _no_llm_env():
         assert is_llm_configured() is False
-    with patch.dict(arrangement.os.environ, {"RESONOTE_LLM_API_KEY": "x"}):
+        os.environ["RESONOTE_LLM_API_KEY"] = "x"
         assert is_llm_configured() is True
 
 
@@ -41,7 +72,7 @@ def test_judge_llm_without_key_falls_back_to_rules():
     not participate. Silently degrading was the M7 bug that kept the LLM
     invisible."""
     arr = _arr("rules")
-    with patch.dict(arrangement.os.environ, {}, clear=True):
+    with _no_llm_env():
         out = judge(arr, "make it fuller", backend="llm")
     assert any("LLM" in e and "RULES" in e for e in out.judgment_log), \
         out.judgment_log
@@ -110,10 +141,9 @@ def test_make_llm_fn_hits_endpoint_and_parses():
     fake = MagicMock()
     fake.__enter__.return_value.read.return_value = json.dumps(envelope).encode("utf-8")
 
-    with patch.dict(arrangement.os.environ, {
-            "RESONOTE_LLM_API_KEY": "secret",
-            "RESONOTE_LLM_BASE_URL": "https://example.test/v1",
-            "RESONOTE_LLM_MODEL": "mock-model"}):
+    with _llm_env(RESONOTE_LLM_API_KEY="secret",
+                  RESONOTE_LLM_BASE_URL="https://example.test/v1",
+                  RESONOTE_LLM_MODEL="mock-model"):
         with patch("arrangement.urllib.request.urlopen", return_value=fake) as m:
             fn = make_llm_fn()
             edits = fn("the prompt")
@@ -130,7 +160,7 @@ def test_make_llm_fn_hits_endpoint_and_parses():
 
 
 def test_make_llm_fn_no_key_raises_on_call():
-    with patch.dict(arrangement.os.environ, {}, clear=True):
+    with _no_llm_env():
         fn = make_llm_fn()
         with pytest.raises(RuntimeError) as ei:
             fn("prompt")
@@ -182,7 +212,7 @@ def test_response_format_only_sent_when_opted_in():
     def _run(extra_env):
         e = {"RESONOTE_LLM_API_KEY": "k", "RESONOTE_LLM_BASE_URL": "https://e.test/v1"}
         e.update(extra_env)
-        with patch.dict(arrangement.os.environ, e):
+        with _llm_env(**e):
             with patch("arrangement.urllib.request.urlopen", return_value=fake) as m:
                 make_llm_fn()("p")
         return json.loads(m.call_args[0][0].data.decode("utf-8"))

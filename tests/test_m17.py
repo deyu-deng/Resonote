@@ -148,6 +148,64 @@ def test_a_movable_collision_is_moved_not_dropped():
         assert OPEN_MIDI[p.string] + p.fret == p.pitch, "moving changed the pitch"
 
 
+def _note(pitch, onset, duration, string, role):
+    from models import PlacedNote
+    from arrange import OPEN_MIDI
+    return PlacedNote(pitch=pitch, onset=onset, duration=duration,
+                      string=string, fret=pitch - OPEN_MIDI[string],
+                      finger=1, role=role)
+
+
+def test_a_sustained_decoration_never_pushes_the_melody_away():
+    """A chord tone held for a whole bar must not displace the tune.
+
+    This is the M21 regression: the fingering model started placing long
+    harmony notes and the melody together, and the resolver let the *later*
+    note move. A three-second pad on string 3 therefore pushed a melody note
+    at fret 7 onto string 4 fret 12 -- a jump no hand makes. The tune keeps
+    its string; the decoration is the one that steps aside.
+    """
+    from arrange import _resolve_string_collisions, OPEN_MIDI
+    pad = _note(60, 0.0, 4.0, 3, "harmony")
+    tune = _note(62, 2.0, 0.25, 3, "melody")
+
+    out = _resolve_string_collisions([pad, tune])
+    melody = [p for p in out if p.role == "melody"]
+    assert len(melody) == 1
+    assert (melody[0].string, melody[0].fret) == (3, 7)
+    for p in out:
+        assert OPEN_MIDI[p.string] + p.fret == p.pitch
+        assert p.fret <= 10, "a decoration was exiled up the neck"
+
+
+def test_a_decoration_with_nowhere_to_go_is_subtracted():
+    """Harmony is decoration: when it cannot step aside within one hand, it
+    goes. Leaving it at the 15th fret under a melody at the 7th is a file that
+    opens and a tab nobody can play."""
+    from arrange import _resolve_string_collisions, OPEN_MIDI
+    pad = _note(60, 0.0, 4.0, 3, "harmony")
+    tune = _note(62, 2.0, 0.25, 3, "melody")
+    anchor = _note(55, 2.0, 0.25, 4, "melody")     # leaves the pad no low home
+
+    out = _resolve_string_collisions([pad, tune, anchor])
+    assert [p.role for p in out] == ["melody", "melody"], "the pad should go"
+    assert {(p.string, p.fret) for p in out} == {(3, 7), (4, 5)}
+    for p in out:
+        assert OPEN_MIDI[p.string] + p.fret == p.pitch
+
+
+def test_a_note_that_must_move_prefers_the_nearby_fret():
+    """Moving by string index alone is what put a melody note twenty frets
+    away from where the hand was; the fret is what the hand feels."""
+    from arrange import _resolve_string_collisions
+    tune = _note(62, 0.0, 2.0, 3, "melody")
+    pad = _note(62, 1.0, 0.25, 3, "harmony")       # same pitch, same string
+
+    out = _resolve_string_collisions([tune, pad])
+    moved = [p for p in out if p.role == "harmony"][0]
+    assert (moved.string, moved.fret) == (2, 3), "same note, next string, 4 frets up"
+
+
 def test_role_assignment_follows_instrument_word_families():
     """The label depends on who produced it: demucs says 'vocals', MuScriptor
     says 'voice', the GM table would say 'Choir Aahs'. Exact-string matching

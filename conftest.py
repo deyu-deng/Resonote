@@ -12,6 +12,13 @@ import pathlib
 
 _ROOT = pathlib.Path(__file__).resolve().parent
 
+# Nothing under fixtures/ is a test, and walking it is not free: it holds a
+# symlink this repo inherited from the macOS machine (fixtures/audio/taozhe-
+# melody.mp3 -> /Users/ciel/...). On Windows that is a dangling link, and
+# pytest's collector stats every path it walks -- one broken symlink aborted
+# the whole session during collection, before a single test ran.
+collect_ignore_glob = ["fixtures", "fixtures/*", "fixtures/**"]
+
 
 def pytest_configure(config):
     if not config.option.basetemp:

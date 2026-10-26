@@ -5,7 +5,7 @@
 - **输入**：mp3/wav 音频、MIDI、Guitar Pro 3/4/5（.gp3/.gp4/.gp5/.gtp）、ASCII 文本谱（.txt/.tab）
 - **输出**：`.gp5`（编辑）、`.musicxml`（标准交换）、MIDI、WAV 试听、HTML 预览、PDF（出版级）
 - **核心思路**：好谱子是**减法**——分离出主旋律 + 低音支撑 + 少量和声点缀，而不是复刻整曲音频
-- 测试：**261 个**（`pytest tests/`）——Windows 端实测全绿
+- 测试：**288 个**（`pytest tests/`）——Windows 端实测全绿
 - **eval**：`experiments/eval_guitarset.py` 拿 GuitarSet（CC BY 4.0，真实木吉他 + 每音的弦/品标注）打真实分，基线见 `experiments/guitarset_baseline.json`
 
 ---
@@ -69,7 +69,7 @@ $PY web_server.py --port 8000
 | L3 | 音频→音符（AMT 转写） | `transcribe.py` | **MuScriptor medium**（CC BY-NC-4.0，默认）+ **basic-pitch** (Apache-2.0) 兜底 |
 | L4 | 乐理：节拍/和弦/调性/段落 | `analysis.py` + `beats.py` | librosa (ISC)、**beat_this** (MIT，拍点/重拍) |
 | L5 | 编曲引擎：角色分配/voicing/**判断层** | `arrangement.py` | 自研 + LLM（MiniMax，OpenAI 兼容协议） |
-| L6 | 指法：DP 选(弦,品) + 左手指法 + 防同弦冲突 | `arrange.py` | 自研 |
+| L6 | 指法：Viterbi 选(手位, 弦)，权重在 GuitarSet 上拟合 | `fingering.py`（+ `arrange.py` 收尾） | 自研 |
 | L6.5 | **技法推断**（击勾弦/滑音） | `technique.py` | 自研（保守规则，可 `--no-techniques` 关） |
 | L7 | 量化：onset/duration 吸附到节拍网格 | `quantize.py` | 自研 |
 | L8 | 导出 GP5 / MusicXML / MIDI / WAV / PDF | 见下 | **pyguitarpro** (LGPL)、**pretty_midi** (MIT)、alphaTab (MPL-2.0)、**MuseScore Studio** (GPL，外部进程，PDF + 试听) |
@@ -148,10 +148,13 @@ LLM edit: drop harmony = 1.06（为了突出主旋律，和声应点缀少而精
 
 ```bash
 # 1. 全量测试
-$PY -m pytest tests/ -q                         # 261 个
+$PY -m pytest tests/ -q                         # 288 个
 
 # 2. 可弹性核验（同时音数 / 品位跨度——人手只有 4-5 品）
 $PY experiments/verify_playability.py [产物.gp5]   # 默认取 runs/ 下最新
+
+# 3. L6 指法单独打分（只问"放哪根弦"，把转写误差排除在外）
+$PY experiments/eval_fingering.py               # GuitarSet 120 段留出集
 
 # 3. 独立实现交叉校验（不信 pyguitarpro 自己），gp5 / gp / musicxml / mid 通用
 cd tools/alphatab && npm install              # 一次性，13MB，无传递依赖
@@ -192,13 +195,20 @@ $PY experiments/eval_guitarset.py 00_BN1-129-Eb_solo --json out.json
 | 指法 string 一致率 | 0.285 | 0.304 |
 | tempo ±3% 内 | 4/6 | 4/6 |
 
-**要点**：① 指法一致率在两个后端、修复前后都是 ~0.29-0.30——差距在 L6（我们的 DP）不在 L3/L4；② tempo 已从 3/6 修到 **4/6**：网格破损的文件（05_BN3，检出 75、真值 119、丢了一半拍）由 `beats._base_period()` 重建到 120.0，**固定容差下 note F1 0.462→0.619（+15.7）**；③ 04_Jazz1 的整数倍半速**修不了**——它的网格本身是规整的，声学上无从判别，强行判定会误伤两个原本正确的 comp 文件；④ 唯一明显回退是 03_Rock2（0.470 vs basic-pitch 0.647），密集摇滚复调是 MuScriptor 已知弱点。
+**要点**：① 指法一致率在两个后端、修复前后都是 ~0.29-0.30——差距在 L6（我们的 DP）不在 L3/L4。**M21 之后这一条已经变了一半**：把转写摘掉、只问"这些音该放哪根弦"，L6 从 0.611 提到 **0.819**（`experiments/eval_fingering.py`，120 段留出集 / 17597 音）；上表那一列是**端到端**数字，受"匹配上的音"这个子集限制，需要在有 GuitarSet 音频的机器上重测才能更新，本机只有标注没有音频，故先留旧值；② tempo 已从 3/6 修到 **4/6**：网格破损的文件（05_BN3，检出 75、真值 119、丢了一半拍）由 `beats._base_period()` 重建到 120.0，**固定容差下 note F1 0.462→0.619（+15.7）**；③ 04_Jazz1 的整数倍半速**修不了**——它的网格本身是规整的，声学上无从判别，强行判定会误伤两个原本正确的 comp 文件；④ 唯一明显回退是 03_Rock2（0.470 vs basic-pitch 0.647），密集摇滚复调是 MuScriptor 已知弱点。
 
 **容差为什么按 GT tempo 定**：按预测 tempo 定的话，把速度听成一半的系统会得到粗一倍的网格、宽一倍的容差，于是**因为错而得分更高**——实测这会让同一文件的前后对比结论反转。
 
 合格的《Melody》基线（分离开启）：1160 音 / 104 小节、同时最多 **4** 音（=拨弦上限）、
 品位跨度平均 **3.8**、超 5 品占比 19%、0 空拍、0 同弦冲突；GP5 与 MusicXML 两条
 通路读出的攻击数一致（1160）。
+
+**M21 之后的《Melody》（MuScriptor，`--no-separate`）**：1992 音 / 123 小节、
+同时最多 4 音、品位跨度平均 **2.7**、超 5 品 **8%**、12 品以上 0.3%、GP5 回读与
+alphaTab 两个 reader 给出一致数字。跨度是这一轮最大的改善（3.8→2.7、19%→8%）。
+残余的超 5 品（544 个时刻里 12 个）全是同一类：**一串"卷奏"音簇叠在一个还在响的长音上**，
+例如 141.35s 处 3 弦 1 品 / 4 弦 4 品 / 5 弦 2 品同时占着，A3 只能落到 6 弦 17 品。
+这需要上游（L5 或长音换弦）解决，见 §6.14 与 P6。
 
 ---
 
@@ -217,6 +227,8 @@ $PY experiments/eval_guitarset.py 00_BN1-129-Eb_solo --json out.json
 11. **MusicXML 多声部必须配 `<backup>`，且纯休止的声部不写。** MusicXML 的 voice 是**同时**的不是顺序的：不写 `<backup>` 时第二个 voice 从第一个结束的地方开始，一个小节时长变成 N 倍（非法，实测 43-50 而非 8）。而**为纯休止声部补的那个 `<backup>` 本身也是坑**——MuseScore 会对「最后一小节只有 voice 1、前面小节有多个声部」的文件**静默产出空白那一小节**（PDF 生成了、退出码 0、无报错）。规则：① 有声部内容的 voice 之间写 `<backup><duration>8</duration></backup>`；② 整个小节都静音的 voice 直接不写（MusicXML 里静音就是静音，无需读者猜测）。alphaTab 对 `<backup>` 支持有限，但我们产品路径读 GP5/PDF，只有 `experiments/verify_musicxml.mjs` 走 MusicXML。
 12. **`<duration>` 与 `<type>` 必须自洽**：5 个八分音符不是一个符值，得写成「二分 + 连八分」。读者按 `<type>` 排版、按 `<duration>` 计时，两者不一致时该声部后续全部漂移。小节线处同理——用 `<tie>`/`<tied>` 续写，别切断（切断=把持续音重新拨响）。
 13. **`--pdf` 从 MusicXML 排版，不从 GP5。** 两者描述同一份编配，但只有 MusicXML 用 MuseScore 认的方式声明了谱表类型（`<clef><sign>TAB</sign>` + `<staff-lines>6</staff-lines>` + 6 条 `<staff-tuning>`）。喂 GP5 会得到一份**完全正确的五线谱**——pyguitarpro 确实写了 `TrackSettings.tablature`，而 MuseScore 的 GP5 导入器忽略它——**没有任何报错，但出来的不是六线谱**。这是 2026-10-25 用户「还是没有六线谱 PDF」的根因。
+14. **一根弦被长音占住的时间是整段时值，不是一拍。** Viterbi 里"这条弦还在响"只能看到上一步，而一个 3.5 秒的和弦音会占满整小节：模型在第 6 拍仍以为 3 弦是空的，把旋律放上去，收尾的 `_resolve_string_collisions` 再"就近换弦"把它挪到 4 弦 12 品——音高对、文件合法、没人弹得出来。规则：**冲突时按角色让路，旋律 > 低音 > 和声**；换弦要按**品距**挑（`_step_aside`），并检查新位置和同时发声的其它音**同在一只手内**；够不着的装饰音**减掉**，不发配到 15 品。测试见 `test_m17.py::test_a_sustained_decoration_never_pushes_the_melody_away`。
+15. **`_chord_step` 的 relax 分支不是"随便放"。** 当一组同时音没有任何把位能全部够到时（转写出来的"卷奏"音簇，不是和弦），`_build_steps` 会退回 relax。relax 只能放弃**够得着**这条硬规则，**不能放弃距离**：一旦放弃，搜索就只剩"哪根弦最便宜"，而 6 弦权重最低，于是音被扔到 6 弦 17 品。`_out_of_reach()` 给超出窗口的每个品格一个压过所有拟合权重的代价，音就落到**最近的**可弹位置。同弦重复也按"先要全不同弦，实在没有才允许"两遍搜，不留一个拍脑袋的常数。
 
 ---
 
@@ -231,7 +243,8 @@ analysis.py       L4 乐理（和弦/调性/段落 + 拍点兜底检测）
 beats.py          L4 拍点/重拍：beat_this 从波形取网格（不再从自己的转写反推）
 technique.py      L6.5 技法推断（击勾弦/滑音，保守规则）
 arrangement.py    L5 编曲 + 判断层（rules/llm/file 三后端）+ load_env_file
-arrange.py        L6 指法 + enforce_playability
+fingering.py      L6 指法：Viterbi over (手位, 弦)，权重在 GuitarSet 上拟合
+arrange.py        L6 收尾：可弹性收窄 + 同弦冲突消解（按角色让路）+ 旧 DP（finger_melody，留作基线）
 quantize.py       L7 量化
 gp_export.py      L8 GP5 导出（含技法 NoteEffect）
 musicxml_export.py L8 MusicXML 导出（含 <technical> 技法；多声部 <backup>）
@@ -246,6 +259,8 @@ web/              前端（alphaTab 渲染）
 tests/            261 个测试（test_m1..m20 编号按里程碑）
 experiments/      OMR 原型 / GP7 转换 / 可弹性核验 / 节拍对照 bench_beats.py /
                   **eval_guitarset.py（Ground Truth 评分器）+ guitarset_baseline.json** /
+                  **fingering_data.py + train_fingering.py + eval_fingering.py（L6 数据集/训练/打分）
+                  + fingering_weights.json（出厂权重的实测记录）** /
                   两进程分离流程 / zip_range_fetch.py（按区间取远端 ZIP 成员）
 tools/alphatab/   alphaTab 独立校验器（node，npm install 后直接用，见 §5）
 samples/          自造示例谱（可提交）
@@ -257,7 +272,7 @@ runs/             每次跑出来的产物按日期归档（gitignore），仓�
 
 ## 8. 当前状态与待办
 
-**已完成里程碑**：M1-M20（详见 tests/ 编号）。最近：**M20 拍点网格修复**（`beats._base_period` 从 IBI 整数倍结构恢复周期，破损网格重建，12 测试）、**M19 PDF 改为从 MusicXML 排版**（修掉「PDF 是五线谱不是六线谱」：`main._musicxml_for_engraving()` + `musicxml_export` 补 `<backup>` + 纯休止声部不写）、**M18 指弹技法渲染通路**（`technique.py` + GP5 `NoteEffect` + MusicXML `<technical>`）、**MuseScore 兼做试听渲染器**（PDF/WAV 一个工具）、**GuitarSet Ground Truth eval**（`experiments/eval_guitarset.py`）。
+**已完成里程碑**：M1-M21（详见 tests/ 编号）。最近：**M21 指法换代**（`fingering.py`：Viterbi over (手位, 弦)，权重用结构化感知机在 GuitarSet 240 段上拟合，留出集 string 一致率 **0.611 → 0.819**；`arrange.py` 收尾改为按角色让路的同弦消解 + 就近品距换弦）、**M20 拍点网格修复**（`beats._base_period` 从 IBI 整数倍结构恢复周期，破损网格重建，12 测试）、**M19 PDF 改为从 MusicXML 排版**（修掉「PDF 是五线谱不是六线谱」：`main._musicxml_for_engraving()` + `musicxml_export` 补 `<backup>` + 纯休止声部不写）、**M18 指弹技法渲染通路**（`technique.py` + GP5 `NoteEffect` + MusicXML `<technical>`）、**MuseScore 兼做试听渲染器**（PDF/WAV 一个工具）、**GuitarSet Ground Truth eval**（`experiments/eval_guitarset.py`）。
 
 **本机已装好的外部工具**（都不经 brew：brew 6.0.9 比 tap/bottle 元数据旧）：
 
@@ -287,9 +302,9 @@ git config --global --unset http.proxy && git config --global --unset https.prox
 
 | 优先级 | 事项 | 说明 |
 |---|---|---|
-| **P0** | **eval 集已建（GuitarSet）** | ✅ `experiments/eval_guitarset.py` + `guitarset_baseline.json`。**基线：旋律 F1 0.744 / 指法 string 一致率 0.307 / 和弦 0.303 / tempo 6 错 2**。仍缺中文流行曲的权威谱（版权原因拿不到），GuitarSet 是古典/爵士/放克风格的练习曲，风格覆盖不全 |
+| **P0** | **eval 集已建（GuitarSet）** | ✅ `experiments/eval_guitarset.py` + `guitarset_baseline.json`。**基线：旋律 F1 0.744 / 指法 string 一致率 0.307 / 和弦 0.303 / tempo 6 错 2**（指法一列是 M21 之前的端到端旧值，见 §5 要点①）。仍缺中文流行曲的权威谱（版权原因拿不到），GuitarSet 是古典/爵士/放克风格的练习曲，风格覆盖不全 |
 | **P1** | ✅ **tempo：网格破损已修，整数倍半速判定为不可修** | 6 错 2 → **4/6 正确**。`05_BN3` 根因是 beat_this **丢了一半拍**（IBI 0.26-2.34，IQR/中位 0.60），`beats._base_period()` 按自身 IBI 的整数倍结构重建到 120.0（真值 119），固定容差下 note F1 0.462→0.619。**`04_Jazz1` 的 2× 半速判定为不可修**：网格规整 ⇒ 无内部证据；中点 onset 强度判据会误伤两个本来正确的 comp 文件（比值 1.00/0.81）。它音符落点其实很好（中位误差 19.9ms），错的只是记谱（小节长度翻倍） |
-| **P2** | **修指法选弦（最大短板）** | string 一致率 0.307 意味着音高对但弦选错约 70%。示例：GT 把 57/58 放在低把位跨弦，我们的 DP 全塞在 5 弦 12-13 品。这是「指法舒服」四项里唯一能量化的，也是差距最大的 |
+| **P2** | ✅ **指法选弦已换代（M21）** | 旧 DP 只最小化"相邻两音移动距离"，没有"手位"这个概念，所以在 GuitarSet 自己的音符上也只有 0.611 落对弦。换成 Viterbi over (手位 p∈0..19, 弦) 后 **0.819**（120 段留出集 / 17597 音），最大权重是 `shift`——"待在一个把位"比其他所有考虑加起来都重要。剩下 18% 主要在：**同一音符的多弦选择本身无解**（GT 里同一 pitch 在不同段落用不同弦，靠的是乐句/习惯，特征里没有乐句），以及端到端数字尚未重测（缺 GuitarSet 音频） |
 | P3 | ✅ **L3 已升级 MuScriptor medium** | 旋律 F1 0.744→0.769，overall 0.695→0.722，和弦 0.303→0.326；乐器标签让 L5 角色分配在真实歌曲上生效。`auto` 现在优先 MuScriptor，未安装/未授权时打印提示并降级 basic-pitch。注意：CC BY-NC-4.0 非商业、tokenizer 丢 velocity（固定 100） |
 | P4 | L4 和弦换 madmom 源码装 | solo 文件上一致率 ~0：和弦时间线是从转写音符反推的，单音旋律给不了它信息 |
 | P5 | 五线谱+六线谱同页 | `build_musicxml(staves=2)` 编码已写但 MuseScore 渲成空五线谱 + 浮空数字，需要「staff 1 → 整小节 `<backup>` → staff 2」布局 |
