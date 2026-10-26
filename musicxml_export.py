@@ -77,7 +77,8 @@ def _staves_el(n, staves: int):
 
 def _note_el(measure, midi: int, dur: int, string: int, fret: int,
              voice: str = "1", ties: Sequence[str] = (), chord: bool = False,
-             staves: int = 1, technique=None):
+             staves: int = 1, technique=None, finger: int = 0,
+             pluck: str = "", marks=None):
     n = SubElement(measure, "note")
     if chord:                             # <chord> must be the first child
         SubElement(n, "chord")
@@ -100,34 +101,47 @@ def _note_el(measure, midi: int, dur: int, string: int, fret: int,
     tech = SubElement(notations, "technical")
     SubElement(tech, "fret").text = str(fret)      # fret BEFORE string
     SubElement(tech, "string").text = str(string)
+    # Fingerings are what turn a tab into a *fingerstyle* tab: 1-4 is the left
+    # hand, p/i/m/a the right. Both are already decided upstream (the left hand
+    # by the decode's hand position, the right by which string the note landed
+    # on), so this is a mapping, not a guess. Omitted when unset -- a "0" or an
+    # empty element would be an instruction to the player that says nothing.
+    if finger:
+        SubElement(tech, "fingering").text = str(int(finger))
+    if pluck:
+        SubElement(tech, "right-hand").text = str(pluck)
+    marks = marks or {"starts": [], "stops": []}
+    # hammer-on / pull-off belong inside <technical>; slide belongs directly
+    # under <notations>. Both are start/stop pairs (see _xml_technique_marks).
+    for el, attrs in marks["starts"]:
+        if el != "slide":
+            SubElement(tech, el, type="start", **attrs)
+    for el, attrs in marks["stops"]:
+        if el != "slide":
+            SubElement(tech, el, type="stop")
     _technique_el(tech, technique)
+    for el, attrs in marks["starts"]:
+        if el == "slide":
+            SubElement(notations, el, type="start", **attrs)
+    for el, attrs in marks["stops"]:
+        if el == "slide":
+            SubElement(notations, el, type="stop")
     return n
 
 
 def _technique_el(tech, technique) -> None:
-    """Playing techniques into <notations><technical>, per the MusicXML spec.
+    """Single-note techniques into <notations><technical>.
 
-    The same split as the GP5 writer: a hammer-on/pull-off is marked on the
-    note the left hand produces, a slide on the note the finger leaves (its
-    ``number`` is the fret to land on). ``technique.py`` sets them that way.
+    Hammer-on/pull-off and slide are *not* here: they span two notes and are
+    written as start/stop pairs by ``_note_el`` from ``_xml_technique_marks``,
+    because a lone ``type="start"`` is drawn by nothing. What remains is the
+    set that belongs to one note.
 
-    alphaTab reads every one of these (hammer-on/pull-off/bend/slide), which is
-    what makes the MusicXML path as expressive as the GP5 path rather than a
-    lossy export of it.
+    alphaTab reads every one of these, which is what makes the MusicXML path as
+    expressive as the GP5 path rather than a lossy export of it.
     """
     if technique is None or technique.is_empty():
         return
-    if technique.hammer:
-        # Which of the two depends on the direction of travel, and a note list
-        # alone cannot say: a hammer-on ascends, a pull-off descends. Both are
-        # spelled with the same element, so pick by the fret the technique
-        # module recorded on the note relative to what it was reached from --
-        # which it cannot know here. Default to hammer-on, the far more common
-        # case in fingerstyle, and say so in the docstring rather than
-        # pretending the ambiguity was resolved.
-        SubElement(tech, "hammer-on", type="start")
-    if technique.slide:
-        SubElement(tech, "slide", number=str(int(technique.slide)))
     if technique.bend:
         bend = SubElement(tech, "bend")
         SubElement(bend, "bend-alter").text = str(int(technique.bend))
@@ -162,6 +176,74 @@ def _tuning_name(midi: int):
     return step, alter, midi // 12 - 1
 
 
+def _xml_technique_marks(placed: Sequence[PlacedNote]) -> dict:
+    """Turn the single-flag techniques into the start/stop *pairs* MusicXML wants.
+
+    GP5 stores a hammer-on as one flag on the note the left hand produces, and
+    that is how ``technique.py`` records it. MusicXML does not: ``<hammer-on>``
+    and ``<pull-off>`` bracket the pair, ``type="start"`` on the note the finger
+    leaves and ``type="stop"`` on the one it arrives at -- and a lone ``start``
+    with no ``stop`` is drawn by nothing. Measured: MuseScore produced a tab
+    with no technique symbols at all, silently, while the GP5 was correct.
+
+    ``<slide>`` is a start/stop pair too, and it does *not* live inside
+    ``<technical>``: the spec puts it directly under ``<notations>``, beside
+    ``<slur>`` and ``<tied>``. Written inside ``<technical>`` it is invalid and
+    ignored -- which is the second reason nothing appeared.
+
+    Returns ``{id(note): {"starts": [...], "stops": [...]}}``.
+    """
+    by_string: dict = {}
+    for p in sorted(placed, key=lambda n: (n.onset, n.pitch)):
+        by_string.setdefault(p.string, []).append(p)
+
+    marks: dict = {}
+
+    def _add(note, kind, el, **attrs):
+        slot = marks.setdefault(id(note), {"starts": [], "stops": []})
+        slot[kind].append((el, attrs))
+
+    for seq in by_string.values():
+        for a, b in zip(seq, seq[1:]):
+            t = b.technique
+            if t is not None and (t.hammer or t.pull_off):
+                el = "hammer-on" if t.hammer else "pull-off"
+                _add(a, "starts", el)
+                _add(b, "stops", el)
+            ta = a.technique
+            if ta is not None and ta.slide and ta.slide == b.fret:
+                _add(a, "starts", "slide", number=str(int(ta.slide)))
+                _add(b, "stops", "slide")
+    return marks
+
+
+def _finger_marks(placed: Sequence[PlacedNote], tempo: float) -> set:
+    """Ids of the notes that print a left-hand finger.
+
+    One per beat, not one per note. A finger number above every note turns the
+    page into a wall of digits -- measured on the Melody arrangement it was
+    1666 numbers on 1992 notes, stacked four deep over every chord, and it
+    buried the hammer/pull-off and slide symbols the page exists to show. A
+    player carries a fingering across the beat; re-stating it on every
+    sixteenth adds nothing but noise.
+
+    The GP5 keeps all of them: Guitar Pro draws fingerings next to the fret
+    number and lets the user switch them off, which is a different display
+    problem from a printed page.
+    """
+    beat = 60.0 / float(tempo or 120.0)
+    keep = set()
+    last_beat = None
+    for p in sorted(placed, key=lambda n: (n.onset, n.pitch)):
+        if not getattr(p, "finger", 0):
+            continue                    # open string: no left-hand finger
+        here = int(round(p.onset / beat))
+        if here != last_beat:
+            keep.add(id(p))
+            last_beat = here
+    return keep
+
+
 def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
                    title: str = "Resonote",
                    tuning: Optional[Sequence[int]] = None,
@@ -188,6 +270,8 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
         anchor = min(p.onset for p in placed)
     else:
         anchor = 0.0
+    finger_marks = _finger_marks(placed, tempo)
+    tech_marks = _xml_technique_marks(placed)
     slots_per_sec = tempo / 30.0                  # eighth notes per second
 
     # (start_slot, length, note) -- length capped at the next attack on the
@@ -361,9 +445,14 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
                     _rest_run(m, bar_start + cursor, g - bar_start - cursor,
                               v, staves)
                 for j, p in enumerate(notes):
+                    fresh = "stop" not in ties      # a tie continuation is not plucked again
                     _note_el(m, p.pitch, dur, p.string, p.fret, voice=v,
                              ties=ties, chord=bool(j), staves=staves,
-                             technique=getattr(p, "technique", None))
+                             technique=getattr(p, "technique", None),
+                             finger=(getattr(p, "finger", 0)
+                                     if fresh and id(p) in finger_marks else 0),
+                             pluck=getattr(p, "pluck", "") if fresh else "",
+                             marks=(tech_marks.get(id(p)) if fresh else None))
                 cursor = g - bar_start + dur
             # gaps inside a voice still need rests, so the voice stays a
             # complete timeline; a wholly silent voice is simply absent

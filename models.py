@@ -50,7 +50,8 @@ class Technique:
     separate, much harder problem (see ``technique.infer_techniques``); this
     type only carries the answer.
     """
-    hammer: bool = False        # 击勾弦 (hammer-on / pull-off)
+    hammer: bool = False        # 击弦 (hammer-on)：低品 -> 高品，左手砸下
+    pull_off: bool = False      # 勾弦 (pull-off)：高品 -> 低品，左手勾开
     slide: int = 0              # 滑向目标品数；正=向高品，负=向低品；0=无
     bend: int = 0               # 推弦，单位半音
     harmonic: bool = False      # 泛音
@@ -61,9 +62,9 @@ class Technique:
     ghost: bool = False         # 幽灵音（极轻的装饰音）
 
     def is_empty(self) -> bool:
-        return not (self.hammer or self.slide or self.bend or self.harmonic
-                    or self.palm_mute or self.let_ring or self.vibrato
-                    or self.staccato or self.ghost)
+        return not (self.hammer or self.pull_off or self.slide or self.bend
+                    or self.harmonic or self.palm_mute or self.let_ring
+                    or self.vibrato or self.staccato or self.ghost)
 
 
 @dataclass

@@ -47,15 +47,39 @@ def test_hammer_on_same_string_one_semitone_legato():
 
 
 def test_pull_off_same_shape_descending():
+    """Descending is a pull-off, and the page says so.
+
+    GP5 stores one flag for both, but MusicXML has separate elements and the
+    players read H and P differently, so the direction is recorded where it is
+    known (here) instead of being flattened at the writer.
+    """
     placed = [_p(1, 6, 0.0), _p(1, 5, 0.25)]
     out = infer_techniques(placed, tempo=120.0)
-    assert out[1].technique is not None and out[1].technique.hammer
+    assert out[1].technique is not None and out[1].technique.pull_off
+    assert not out[1].technique.hammer
 
 
 def test_slide_two_to_five_frets_records_target_fret():
     placed = [_p(1, 5, 0.0, duration=0.25), _p(1, 9, 0.25, duration=0.25)]
     out = infer_techniques(placed, tempo=120.0)
     assert out[0].technique is not None and out[0].technique.slide == 9
+
+
+def test_a_two_fret_step_is_a_change_of_finger_not_a_slide():
+    """On a transcribed melody a two-fret step on one string is ordinary
+    fingering. Marking those turned 162 of 1992 notes in the real run into
+    slides -- one symbol every twelfth note, which a player learns to ignore."""
+    placed = [_p(1, 7, 0.0, duration=0.25), _p(1, 9, 0.25, duration=0.25)]
+    out = infer_techniques(placed, tempo=120.0)
+    assert out[0].technique is None and out[1].technique is None
+
+
+def test_a_legato_that_starts_a_beat_later_is_a_separate_pluck():
+    """The string has to keep sounding. An eighth of silence between the two
+    notes is a second pluck with the hand already back in place."""
+    placed = [_p(1, 5, 0.0, duration=0.25), _p(1, 9, 0.5, duration=0.25)]
+    out = infer_techniques(placed, tempo=120.0)
+    assert out[0].technique is None and out[1].technique is None
 
 
 def test_no_slide_when_the_source_note_is_long():
@@ -80,11 +104,22 @@ def test_different_strings_never_form_a_technique():
     assert not _has(out, hammer=True)
 
 
-def test_open_string_is_never_a_slide_or_hammer():
-    # No finger on the string means nothing to slide or hammer with.
+def test_open_string_to_a_fretted_note_is_a_hammer_on():
+    """The string is already ringing from the open note; only the left hand
+    moves. Open G -> A on the third string is a hammer-on, and open E -> F on
+    the first is the most common legato figure in fingerstyle -- requiring both
+    ends to be fretted (as this rule used to) threw them all away."""
     placed = [_p(2, 0, 0.0), _p(2, 1, 0.25)]
     out = infer_techniques(placed, tempo=120.0)
-    assert not _has(out, hammer=True) and not _has(out, slide=1)
+    assert out[1].technique is not None and out[1].technique.hammer
+
+
+def test_a_slide_never_ends_on_an_open_string():
+    """You cannot arrive at an open string by sliding: there is no finger to
+    stop the string with at the far end. The wider step is a position jump."""
+    placed = [_p(1, 5, 0.0, duration=0.25), _p(1, 0, 0.25, duration=0.25)]
+    out = infer_techniques(placed, tempo=120.0)
+    assert not _has(out, slide=0) and out[0].technique is None
 
 
 def test_same_fret_twice_is_a_repick_not_a_technique():
@@ -256,6 +291,36 @@ def test_musicxml_slide_records_the_target_fret():
     assert 'number="9"' in xml
 
 
+def test_musicxml_brackets_a_legato_with_start_and_stop():
+    """A lone ``type="start"`` is drawn by nothing.
+
+    GP5 stores a hammer-on as one flag on the second note, and that is how
+    ``technique.py`` records it -- but MusicXML brackets the *pair*: start on
+    the note the finger leaves, stop on the one it arrives at. Written the GP5
+    way, MuseScore produced a tab with no technique symbols at all, silently,
+    while the .gp5 of the same arrangement was correct.
+    """
+    import re
+    from musicxml_export import build_musicxml
+    placed = [_p(1, 5, 0.0), _p(1, 6, 0.25)]
+    xml = build_musicxml(infer_techniques(placed, tempo=120.0), tempo=120.0)
+    notes = re.findall(r"<note>.*?</note>", xml, re.S)
+    assert '<hammer-on type="start"' in notes[0]
+    assert '<hammer-on type="stop"' in notes[1]
+
+
+def test_musicxml_slide_lives_outside_technical():
+    """The spec puts <slide> directly under <notations>, beside <slur> and
+    <tied>. Inside <technical> it is invalid, and readers ignore it."""
+    import re
+    from musicxml_export import build_musicxml
+    placed = [_p(1, 5, 0.0, duration=0.25), _p(1, 9, 0.25, duration=0.25)]
+    xml = build_musicxml(infer_techniques(placed, tempo=120.0), tempo=120.0)
+    assert "<slide" in xml and 'number="9"' in xml
+    for block in re.findall(r"<technical>(.*?)</technical>", xml, re.S):
+        assert "<slide" not in block
+
+
 def test_musicxml_is_unchanged_when_nothing_is_marked():
     from musicxml_export import build_musicxml
     placed = [_p(1, 5, 0.0)]
@@ -263,3 +328,62 @@ def test_musicxml_is_unchanged_when_nothing_is_marked():
     marked = build_musicxml(infer_techniques(placed, tempo=120.0),
                             tempo=120.0)
     assert plain == marked
+
+
+def test_musicxml_says_pull_off_when_the_hand_moves_down():
+    """MusicXML has separate elements for the two directions, and a player
+    reads H and P differently -- so the direction recorded at inference time
+    must survive into the file instead of every legato becoming a hammer-on."""
+    from musicxml_export import build_musicxml
+    placed = [_p(1, 6, 0.0), _p(1, 5, 0.25)]
+    xml = build_musicxml(infer_techniques(placed, tempo=120.0), tempo=120.0)
+    assert "<pull-off" in xml
+    assert "<hammer-on" not in xml
+
+
+# --------------------------------------------------------------------------- #
+# rendering: fingerings -- what makes the tab a *fingerstyle* tab
+# --------------------------------------------------------------------------- #
+
+def _fingered():
+    """A thumbed bass note and an annular melody note, as L6 places them."""
+    bass = _p(6, 3, 0.0, duration=0.5, role="bass")
+    bass.pluck, bass.finger = "p", 3
+    tune = _p(1, 5, 0.5, duration=0.5)
+    tune.pluck, tune.finger = "a", 1
+    return [bass, tune]
+
+
+def test_gp5_writes_both_hands_fingering(tmp_path):
+    """p/i/m/a on the right hand and 1-4 on the left.
+
+    This is the difference between "here are the notes" and a fingerstyle tab:
+    the player is told which finger takes which string. Both come from the
+    decode (the string decides the right hand, the hand position the left), so
+    nothing here is guessed -- it was simply never written to the file.
+    """
+    out = str(tmp_path / "fing.gp5")
+    to_gp5(_fingered(), out, tempo=120.0)
+    notes = _read_back(out)
+    assert [n.effect.rightHandFinger for n in notes] == [
+        gp.Fingering.thumb, gp.Fingering.annular]
+    assert [n.effect.leftHandFinger for n in notes] == [
+        gp.Fingering.annular, gp.Fingering.index]
+
+
+def test_musicxml_writes_both_hands_fingering():
+    from musicxml_export import build_musicxml
+    xml = build_musicxml(_fingered(), tempo=120.0)
+    assert "<right-hand>p</right-hand>" in xml
+    assert "<right-hand>a</right-hand>" in xml
+    assert "<fingering>3</fingering>" in xml
+    assert "<fingering>1</fingering>" in xml
+
+
+def test_a_note_with_no_fingering_prints_no_fingering():
+    """An unset finger must not become a "0" on the page."""
+    from musicxml_export import build_musicxml
+    bare = _p(2, 3, 0.0)
+    bare.finger, bare.pluck = 0, ""
+    xml = build_musicxml([bare], tempo=120.0)
+    assert "<fingering>" not in xml and "<right-hand>" not in xml

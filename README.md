@@ -5,7 +5,7 @@
 - **输入**：mp3/wav 音频、MIDI、Guitar Pro 3/4/5（.gp3/.gp4/.gp5/.gtp）、ASCII 文本谱（.txt/.tab）
 - **输出**：`.gp5`（编辑）、`.musicxml`（标准交换）、MIDI、WAV 试听、HTML 预览、PDF（出版级）
 - **核心思路**：好谱子是**减法**——分离出主旋律 + 低音支撑 + 少量和声点缀，而不是复刻整曲音频
-- 测试：**289 个**（`pytest tests/`）——Windows 端实测全绿
+- 测试：**298 个**（`pytest tests/`）——Windows 端实测全绿
 - **eval**：`experiments/eval_guitarset.py` 拿 GuitarSet（CC BY 4.0，真实木吉他 + 每音的弦/品标注）打真实分，基线见 `experiments/guitarset_baseline.json`
 
 ---
@@ -110,6 +110,25 @@ $PY web_server.py --port 8000
 
 调弦全链路保留：DADGAD、Drop D 等非标准调弦从输入贯穿到 GP5/MusicXML/PDF。
 
+### 谱面上标了什么
+
+「能弹」不等于「谱子好看」，而指弹谱和普通六线谱的区别就在标记上。现在每一版产物都带：
+
+| 标记 | 来源 | 写在哪儿 | PDF 上看得见吗 |
+|---|---|---|---|
+| **右手 p / i / m / a** | `fingering.PLUCK`，由音符落在哪根弦决定（6/5→p，3→i，2→m，1→a） | GP5 `rightHandFinger`；MusicXML `<right-hand>` | ❌ MuseScore 不画（见 §6.17） |
+| **左手 1-4** | 解码出的手位（同把位内最低品是食指） | GP5 `leftHandFinger`；MusicXML `<fingering>` | ✅ 但**每拍最多印一个**，否则糊成一片 |
+| **击弦 H / 勾弦 P** | `technique.py`：同弦、前后紧接、差一个半音；方向决定是哪一个 | GP5 一个 `hammer` 位；MusicXML `<hammer-on>`/`<pull-off>` 成对 | ❌ 同上 |
+| **滑音 slide** | 同弦、差 3-5 品、前一个音够短、两端都不是空弦、前后紧接 | GP5 `slides`；MusicXML `<slide>` 成对（在 `<notations>` 下） | ❌ 同上 |
+
+> 一句话：**技法标记在 .gp5 和网页预览里是完整的，PDF 里只有指法**。这不是没写，是 MuseScore 的 MusicXML 导入不认这三样（三种写法都试过，见 §6.17）。
+
+**故意不标的**：推弦、闷音、揉弦、泛音、装饰音。它们需要音高曲线或右手信息，而转写已经把音高曲线压成了离散音符——按规则硬标等于在谱上写错指令，比不写更糟。`--no-techniques` 可整体关掉技法推断。
+
+**实测密度**（《Melody》，1992 音）：**124 个技法标记，6.2%** —— 击弦 39 / 勾弦 34 / 滑音 51，大约每 16 个音一个；右手 p/i/m/a 覆盖全部 1992 个音，左手 1-4 覆盖 1666 个按弦音。第一版规则标出了 239 个（12%），其中 162 个是滑音——两个条件都太松，而且**测试全绿**，是看着产物才发现：2 品级进是换指不是滑音，"间隔一个八分"的连奏其实是独立拨弦。
+
+两个坑（都已踩过）：① 指法必须在**所有位置调整之后**重算——`enforce_playability` 和 `_resolve_string_collisions` 都会换弦，用旧弦上的指法就是印在纸上的错指令；② 延长音（tie）不重复印指法，否则一个音拖四拍会印四遍。
+
 ---
 
 ## 4. LLM 判断层
@@ -148,7 +167,7 @@ LLM edit: drop harmony = 1.06（为了突出主旋律，和声应点缀少而精
 
 ```bash
 # 1. 全量测试
-$PY -m pytest tests/ -q                         # 289 个
+$PY -m pytest tests/ -q                         # 298 个
 
 # 2. 可弹性核验（同时音数 / 品位跨度——人手只有 4-5 品）
 $PY experiments/verify_playability.py [产物.gp5]   # 默认取 runs/ 下最新
@@ -229,6 +248,8 @@ alphaTab 两个 reader 给出一致数字。跨度是这一轮最大的改善（
 13. **`--pdf` 从 MusicXML 排版，不从 GP5。** 两者描述同一份编配，但只有 MusicXML 用 MuseScore 认的方式声明了谱表类型（`<clef><sign>TAB</sign>` + `<staff-lines>6</staff-lines>` + 6 条 `<staff-tuning>`）。喂 GP5 会得到一份**完全正确的五线谱**——pyguitarpro 确实写了 `TrackSettings.tablature`，而 MuseScore 的 GP5 导入器忽略它——**没有任何报错，但出来的不是六线谱**。这是 2026-10-25 用户「还是没有六线谱 PDF」的根因。
 14. **一根弦被长音占住的时间是整段时值，不是一拍。** Viterbi 里"这条弦还在响"只能看到上一步，而一个 3.5 秒的和弦音会占满整小节：模型在第 6 拍仍以为 3 弦是空的，把旋律放上去，收尾的 `_resolve_string_collisions` 再"就近换弦"把它挪到 4 弦 12 品——音高对、文件合法、没人弹得出来。规则：**冲突时按角色让路，旋律 > 低音 > 和声**；换弦要按**品距**挑（`_step_aside`），并检查新位置和同时发声的其它音**同在一只手内**；够不着的装饰音**减掉**，不发配到 15 品。测试见 `test_m17.py::test_a_sustained_decoration_never_pushes_the_melody_away`。
 15. **`_chord_step` 的 relax 分支不是"随便放"。** 当一组同时音没有任何把位能全部够到时（转写出来的"卷奏"音簇，不是和弦），`_build_steps` 会退回 relax。relax 只能放弃**够得着**这条硬规则，**不能放弃距离**：一旦放弃，搜索就只剩"哪根弦最便宜"，而 6 弦权重最低，于是音被扔到 6 弦 17 品。`_out_of_reach()` 给超出窗口的每个品格一个压过所有拟合权重的代价，音就落到**最近的**可弹位置。同弦重复也按"先要全不同弦，实在没有才允许"两遍搜，不留一个拍脑袋的常数。
+16. **技法标记的密度要看着产物调，不是看着测试调。** 第一版规则在《Melody》上标了 239 个（12%），其中 162 个滑音——测试全绿，因为测试只断言"该标的标了"，没有断言"不该标的不标"。两个过松的条件：2 品级进被当成滑音（那只是换指），以及"间隔一个八分"被当成连奏（那是独立拨弦，弦早就不响了）。收紧到 **3-5 品 + 前后必须紧接（≤5 ms）** 之后是 124 个（6.2%），大约每 16 个音一个。判断标准：密度突然翻倍，是条件漂了，不是音乐变了。
+17. **MuseScore 4.7.5 不导入 hammer-on / pull-off / slide。** 三种写法都试过——GP5 那种单标记、MusicXML 规范的 start/stop 成对、放在 `<technical>` 和放在 `<notations>`——在 tab 谱表和五线谱上渲染出来**一个符号都没有**，而且**不报错**。所以 PDF 只有指法，技法在 .gp5 和 alphaTab 预览里。另：`<slide>` 在规范里属于 `<notations>` 而不属于 `<technical>`（我们原来写错了，已改），`<right-hand>` 则完全不被 MuseScore 绘制。
 
 ---
 

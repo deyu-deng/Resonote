@@ -506,4 +506,14 @@ def arrange(notes,
     # span first (it may re-voice notes across strings), then de-dupe strings
     tempo = float(getattr(analysis, "tempo", 0) or 0)
     placed = enforce_playability(placed, tempo)
-    return _resolve_string_collisions(placed)
+    placed = _resolve_string_collisions(placed)
+
+    # Re-derive both hands' marks from the positions that *survived*. Every
+    # pass above can move a note to another string or fret, and a fingering
+    # that still names the string the note used to be on is a wrong
+    # instruction printed on the page -- the one kind of error a tab reader
+    # cannot detect for themselves.
+    for p in placed:
+        p.pluck = PLUCK.get(p.string, "")
+    _assign_fingers(placed)
+    return placed

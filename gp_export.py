@@ -46,6 +46,19 @@ _FINGER = {
     4: gp.Fingering.little,
 }
 
+# Right hand, from the pluck letter the fingering layer assigned. This is the
+# marking that makes a tab a *fingerstyle* tab: p/i/m/a is how a classical or
+# acoustic player is told which finger takes which string, and it is derived
+# from the string (thumb on 6/5/4, then i/m/a across the thin ones) rather than
+# guessed -- see ``fingering.PLUCK``.
+_PLUCK_FINGER = {
+    "p": gp.Fingering.thumb,
+    "i": gp.Fingering.index,
+    "m": gp.Fingering.middle,
+    "a": gp.Fingering.annular,
+    "c": gp.Fingering.little,
+}
+
 
 def _split_powers(n: int) -> List[int]:
     """Decompose a slot count into powers of two (for clean GP durations)."""
@@ -153,7 +166,9 @@ def _apply_technique(note, p) -> None:
         return
 
     eff = note.effect
-    if t.hammer:
+    if t.hammer or t.pull_off:
+        # GP5 stores one flag for both directions; which way the hand moved is
+        # carried in the MusicXML writer, where the format can say it.
         eff.hammer = True
     if t.slide:
         # A slide into the next note on the same string. shiftSlideTo is the
@@ -205,9 +220,15 @@ def _emit_beat(voice, sounding, attacks, plen: int) -> None:
         note.string = p.string
         note.value = p.fret
         note.velocity = gp.Velocities.default
-        note.effect.leftHandFinger = _FINGER.get(p.finger, gp.Fingering.open)
         is_attack = id(p) in attacks
         note.type = gp.NoteType.normal if is_attack else gp.NoteType.tie
+        # Fingerings are printed once, on the attack. A tie continuation is the
+        # same finger still holding the same fret -- repeating the number on
+        # every beat it rings would bury the page in digits that say nothing.
+        if is_attack:
+            note.effect.leftHandFinger = _FINGER.get(p.finger, gp.Fingering.open)
+            note.effect.rightHandFinger = _PLUCK_FINGER.get(
+                getattr(p, "pluck", ""), gp.Fingering.open)
         # Only the attack carries the technique. A tie continuation is the
         # same physical pluck still ringing, so marking it again would print
         # two "H" symbols for one hammer-on -- and, because _build_beats

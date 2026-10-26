@@ -11,17 +11,39 @@ What can be inferred, and what cannot
 Reliably inferable from timing + string + pitch alone:
 
 * **hammer-on / pull-off** -- two notes on the *same string*, the second
-  starting within one eighth of the first ending, exactly one semitone apart,
-  both fretted. That is the physical signature of a left-hand-only transition:
-  the string never re-sounds, so the second note needs no right-hand pluck.
+  starting within one eighth of the first ending, exactly one semitone apart.
+  That is the physical signature of a left-hand-only transition: the string
+  never re-sounds, so the second note needs no right-hand pluck. The direction
+  says which one it is (ascending = hammer-on, descending = pull-off), and it
+  is recorded as such -- the two are different instructions on the page even
+  though GP5 stores them as one flag.
 
-* **slide** -- same shape but a wider step (2-5 semitones) with the first note
-  short, i.e. the finger travels along the neck instead of hopping.
+  An **open string counts**: open G -> A on the third string is a hammer-on,
+  and open E -> F on the first is the most common legato figure there is. The
+  string is already ringing from the open note, so only the left hand moves.
+  Requiring both notes to be fretted (as this did) threw those away.
+
+* **slide** -- same shape but a wider step (3-5 semitones) with the first note
+  short, i.e. the finger travels along the neck instead of hopping. Both ends
+  must be fretted: you cannot slide *to* an open string.
+
+Two semitones is deliberately *not* a slide. On a transcribed melody, a
+two-fret step on one string is an ordinary change of finger, and marking those
+turned 162 of 1992 notes into slides -- a symbol on every twelfth note, which
+a player learns to ignore. Three frets is where the hand has to travel.
+
+The gap has to be *closed* (``LEGATO_GAP``), not merely small: the second note
+starts when the first ends, because the string never stops sounding. Allowing
+an eighth of silence between them (as this did) marked a plainly separate pluck
+as a slide, since a legato that starts a beat later is not a legato at all.
 
 Everything else is *not* inferable from a note list and is deliberately absent:
 bends (need the pitch contour, which the AMT backend destroys), palm muting
 (needs the picking hand), vibrato, harmonics, and grace notes. Faking those
 would put a wrong instruction on the page, which is worse than no instruction.
+Right- and left-hand fingerings are *not* inferred here either -- they are
+decided upstream (the right hand by which string the note landed on, the left
+by the decode's hand position) and rendered by the exporters.
 
 Accuracy, honestly
 -------------------
@@ -31,6 +53,15 @@ marked as a hammer. So this is on by default (a missed technique loses
 information the tab could have carried) but switchable with
 ``--no-techniques``, and the count of marked notes is printed with every run so
 the number is visible rather than assumed.
+
+Measured on 《Melody》(1992 notes, MuScriptor, 111 BPM): **124 marks, 6.2%** --
+39 hammer-ons, 34 pull-offs, 51 slides, roughly one technique per sixteen
+notes. The first version of these rules produced 239 (12%) with 162 slides,
+because two conditions were too loose and both were caught by looking at the
+output rather than at the tests: a two-fret step is a change of finger, and a
+"legato" that starts an eighth after the previous note ended is a separate
+pluck. If a future change pushes the density far above this, the conditions
+have drifted, not the music.
 """
 
 from __future__ import annotations
@@ -46,6 +77,13 @@ def _eighth_at(tempo: float) -> float:
     if not tempo or tempo <= 0:
         tempo = 120.0
     return 30.0 / float(tempo)
+
+
+# How much silence between the two notes still reads as one hand movement.
+# Effectively zero: the second note begins as the first ends, because the
+# string never stopped sounding. The slack is only float noise, and it is far
+# below a sixteenth at any tempo a tab is written at.
+LEGATO_GAP = 0.005
 
 
 def _group_by_string(placed: Sequence[PlacedNote]) -> dict:
@@ -72,31 +110,37 @@ def infer_techniques(placed: Sequence[PlacedNote],
         return placed
 
     eighth = _eighth_at(tempo)
-    # How close the two onsets must be for the second to be a left-hand-only
-    # continuation of the first. One eighth is the widest window that still
-    # excludes a separate pluck in most passages; a sixteenth is tighter but
-    # misses hammers inside fast runs.
-    window = eighth
+    # How close the second onset must be for it to be a left-hand-only
+    # continuation of the first: they have to meet, not merely be near.
+    window = LEGATO_GAP
     marked = 0
 
     for string, notes in _group_by_string(placed).items():
         for a, b in zip(notes, notes[1:]):
             gap = b.onset - (a.onset + a.duration)
-            if gap > window or gap < -window:
-                continue                      # a separate pluck, or overlapping
-            if a.fret <= 0 or b.fret <= 0:
-                continue                      # open strings: no finger to slide
+            if gap > window or gap < -eighth:
+                continue                      # a separate pluck, or far apart
             step = b.fret - a.fret
             if step == 0:
                 continue                      # same fret twice = re-pick, not legato
             if abs(step) == 1:
+                # One semitone, the string never re-sounded: the left hand made
+                # the second note. Direction decides which instruction it is,
+                # and this is the only place that knows it.
                 if b.technique is None:
                     b.technique = Technique()
-                b.technique.hammer = True
+                if step > 0:
+                    b.technique.hammer = True
+                else:
+                    b.technique.pull_off = True
                 marked += 1
-            elif 2 <= abs(step) <= 5 and a.duration <= eighth:
-                # A quick step across several frets, the second note short
-                # enough that the finger kept travelling.
+            elif 3 <= abs(step) <= 5 and a.duration <= eighth \
+                    and a.fret > 0 and b.fret > 0:
+                # A quick jump across several frets, the second note short
+                # enough that the finger kept travelling. Both ends fretted:
+                # a slide needs a finger at each end, and you cannot arrive at
+                # an open string by sliding. Two frets is a change of finger,
+                # not a slide.
                 if a.technique is None:
                     a.technique = Technique()
                 a.technique.slide = b.fret     # absolute target fret
