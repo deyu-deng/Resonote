@@ -291,6 +291,54 @@ def test_musicxml_slide_records_the_target_fret():
     assert 'number="9"' in xml
 
 
+def test_musicxml_pairs_a_legato_with_a_slur_for_the_engraver():
+    """MuseScore has no hammer-on glyph; its manual says these *are* slurs.
+
+    So the element that puts the curved line on the printed page is a
+    ``<slur>`` pair, not ``<hammer-on>`` -- which is why the first version
+    rendered a tab with no technique symbols at all while the .gp5 was right.
+    Both are written: the specific one for readers that understand it, the
+    slur for the engraver.
+    """
+    import re
+    from musicxml_export import build_musicxml
+    placed = [_p(1, 5, 0.0), _p(1, 6, 0.25)]
+    xml = build_musicxml(infer_techniques(placed, tempo=120.0), tempo=120.0)
+    notes = re.findall(r"<note>.*?</note>", xml, re.S)
+    assert '<slur type="start"' in notes[0]
+    assert '<slur type="stop"' in notes[1]
+    # the semantic element is still there, inside <technical>
+    assert '<hammer-on type="start"' in notes[0]
+
+
+def test_musicxml_pairs_a_slide_with_a_glissando():
+    """Same split: ``<slide>`` is the guitar-specific element, ``<glissando>``
+    is what MuseScore actually draws."""
+    import re
+    from musicxml_export import build_musicxml
+    placed = [_p(1, 5, 0.0, duration=0.25), _p(1, 9, 0.25, duration=0.25)]
+    xml = build_musicxml(infer_techniques(placed, tempo=120.0), tempo=120.0)
+    notes = re.findall(r"<note>.*?</note>", xml, re.S)
+    assert '<glissando type="start"' in notes[0]
+    assert '<glissando type="stop"' in notes[1]
+    assert 'number="9"' in notes[0]
+
+
+def test_overlapping_legato_pairs_get_different_slur_numbers():
+    """Two slurs open at once must not share a number, or a reader closes the
+    wrong one. Two strings hammering inside the same beat is rare but real."""
+    import re
+    from musicxml_export import build_musicxml
+    placed = [
+        _p(1, 5, 0.0, duration=0.5), _p(1, 6, 0.5),   # hammer on string 1
+        _p(3, 4, 0.0, duration=0.5), _p(3, 5, 0.5),   # hammer on string 3
+    ]
+    xml = build_musicxml(infer_techniques(placed, tempo=120.0), tempo=120.0)
+    starts = re.findall(r'<slur type="start" number="(\d+)"', xml)
+    assert len(starts) == 2
+    assert len(set(starts)) == 2, f"slurs share a number: {starts}"
+
+
 def test_musicxml_brackets_a_legato_with_start_and_stop():
     """A lone ``type="start"`` is drawn by nothing.
 

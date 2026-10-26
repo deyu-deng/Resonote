@@ -32,6 +32,11 @@ DIVISIONS = 2                  # divisions per quarter -> one slot = 1 division
 STANDARD_TUNING = [64, 59, 55, 50, 45, 40]   # string 1..6, MIDI
 
 _STEP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+# Technique elements that hang off <notations> itself, not off <technical>.
+# The MusicXML spec puts <slur>, <slide> and <glissando> there, beside <tied>;
+# inside <technical> they are invalid and every reader ignores them.
+_NOTATION_LEVEL = {"slur", "slide", "glissando"}
 # slot length -> notated type + dots. Only these lengths exist as a single
 # note; 5 and 7 do not, which is why ringing lengths are split into tie
 # chains by _split().
@@ -111,20 +116,21 @@ def _note_el(measure, midi: int, dur: int, string: int, fret: int,
     if pluck:
         SubElement(tech, "right-hand").text = str(pluck)
     marks = marks or {"starts": [], "stops": []}
-    # hammer-on / pull-off belong inside <technical>; slide belongs directly
-    # under <notations>. Both are start/stop pairs (see _xml_technique_marks).
+    # Two levels: <hammer-on>/<pull-off> belong inside <technical>, while
+    # <slur>/<slide>/<glissando> belong directly under <notations>, beside
+    # <tied>. Both are start/stop pairs (see _xml_technique_marks).
     for el, attrs in marks["starts"]:
-        if el != "slide":
+        if el not in _NOTATION_LEVEL:
             SubElement(tech, el, type="start", **attrs)
     for el, attrs in marks["stops"]:
-        if el != "slide":
+        if el not in _NOTATION_LEVEL:
             SubElement(tech, el, type="stop")
     _technique_el(tech, technique)
     for el, attrs in marks["starts"]:
-        if el == "slide":
+        if el in _NOTATION_LEVEL:
             SubElement(notations, el, type="start", **attrs)
     for el, attrs in marks["stops"]:
-        if el == "slide":
+        if el in _NOTATION_LEVEL:
             SubElement(notations, el, type="stop")
     return n
 
@@ -183,13 +189,24 @@ def _xml_technique_marks(placed: Sequence[PlacedNote]) -> dict:
     that is how ``technique.py`` records it. MusicXML does not: ``<hammer-on>``
     and ``<pull-off>`` bracket the pair, ``type="start"`` on the note the finger
     leaves and ``type="stop"`` on the one it arrives at -- and a lone ``start``
-    with no ``stop`` is drawn by nothing. Measured: MuseScore produced a tab
-    with no technique symbols at all, silently, while the GP5 was correct.
+    with no ``stop`` is drawn by nothing.
 
-    ``<slide>`` is a start/stop pair too, and it does *not* live inside
-    ``<technical>``: the spec puts it directly under ``<notations>``, beside
-    ``<slur>`` and ``<tied>``. Written inside ``<technical>`` it is invalid and
-    ignored -- which is the second reason nothing appeared.
+    But the elements a *reader* understands are not the ones an *engraver*
+    draws, and that distinction is the whole story of why the first attempt
+    produced a tab with no technique symbols at all:
+
+    * MuseScore has no hammer-on glyph. Its own manual says hammer-ons and
+      pull-offs "are notated by **slurs**", so a ``<slur>`` pair is what puts
+      the curved line on the page. The ``<hammer-on>`` element is still written
+      -- it is the semantically correct one and other readers use it -- but it
+      is not what makes the PDF show anything.
+    * Same for the slide: MuseScore draws a ``<glissando>`` (from its Arpeggios
+      and glissandi palette), and ignores ``<slide>`` entirely. Both are
+      written, for the same reason.
+
+    Slurs and glissandi carry a ``number`` because several can overlap (two
+    strings sliding at once); the numbers are handed out from a pool and
+    released on stop, so no two open pairs share one.
 
     Returns ``{id(note): {"starts": [...], "stops": [...]}}``.
     """
@@ -203,17 +220,39 @@ def _xml_technique_marks(placed: Sequence[PlacedNote]) -> dict:
         slot = marks.setdefault(id(note), {"starts": [], "stops": []})
         slot[kind].append((el, attrs))
 
+    # Pairs first, numbers second. A slur number has to stay free for as long
+    # as the slur is open, so two hammers on different strings inside the same
+    # beat need different numbers -- handing them out pair-by-pair in string
+    # order gave both of them "1", which makes a reader close the wrong one.
+    pairs = []                       # (start_note, stop_note, kind, extra)
     for seq in by_string.values():
         for a, b in zip(seq, seq[1:]):
             t = b.technique
             if t is not None and (t.hammer or t.pull_off):
-                el = "hammer-on" if t.hammer else "pull-off"
-                _add(a, "starts", el)
-                _add(b, "stops", el)
+                pairs.append((a, b, "hammer-on" if t.hammer else "pull-off", {}))
             ta = a.technique
             if ta is not None and ta.slide and ta.slide == b.fret:
-                _add(a, "starts", "slide", number=str(int(ta.slide)))
-                _add(b, "stops", "slide")
+                pairs.append((a, b, "slide", {"number": str(int(ta.slide))}))
+
+    free_at: dict = {}               # number -> the onset it becomes free again
+    for a, b, kind, extra in sorted(pairs, key=lambda q: (q[0].onset, q[1].onset)):
+        n = 1
+        while free_at.get(n, -1.0) > a.onset:
+            n += 1
+        free_at[n] = b.onset + max(b.duration, 0.0)
+        num = str(n)
+
+        if kind in ("hammer-on", "pull-off"):
+            _add(a, "starts", kind)
+            _add(a, "starts", "slur", number=num)
+            _add(b, "stops", kind)
+            _add(b, "stops", "slur", number=num)
+        else:
+            _add(a, "starts", "slide", **extra)
+            _add(a, "starts", "glissando", number=num,
+                 **{"line-type": "straight"})
+            _add(b, "stops", "slide")
+            _add(b, "stops", "glissando", number=num)
     return marks
 
 
