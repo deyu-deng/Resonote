@@ -30,6 +30,12 @@ uv pip install --python .venv -r requirements.txt   # 或 .venv 里的 pip insta
     --report song.md --notes-cache song.notes.json
 .venv/bin/python main.py song.mp3 -o simpler.gp5 --instruction "简单一点" \
     --notes-cache song.notes.json      # 这次不重新转写
+
+# 批量：一次喂一整个文件夹，失败不中断，最后给汇总；-o 接目录，
+# 每个谱子按音频名命名。转写缓存也按文件拆开（--notes-cache 当目录用）
+.venv/bin/python main.py songs/*.mp3 -o outdir/ --notes-cache cache/
+# 末尾打印：  [batch] 12 ok, 1 failed, 540s total   进程退出码 1（有失败）
+# 失败的那个单独列出，成功的照样落盘，不会拖垮后面九首
 ```
 
 跑起来会打印阶段和计时（终端里原地刷新，管道里一行一个事件）：

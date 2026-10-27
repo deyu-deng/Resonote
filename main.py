@@ -150,11 +150,13 @@ def main():
 
     ap = argparse.ArgumentParser(
         description="Resonote: turn a melody into a fingerstyle guitar .gp5 tab")
-    ap.add_argument("input", nargs="?", help="audio (.mp3/.wav/.flac/...), MIDI (.mid/.midi), "
+    ap.add_argument("input", nargs="*", help="audio (.mp3/.wav/.flac/...), MIDI (.mid/.midi), "
                          "Guitar Pro (.gp3/.gp4/.gp5/.gtp) or a text tab "
                          "(.txt/.tab). A tab is imported as-is (its string/fret "
                          "choices kept); audio is transcribed and arranged")
-    ap.add_argument("-o", "--out", default="out.gp5", help="output .gp5 path")
+    ap.add_argument("-o", "--out", default="out.gp5",
+                    help="output .gp5 path; with several inputs this is a "
+                         "directory and each score is named after its audio")
     ap.add_argument("-t", "--tempo", type=int, default=None,
                     help="BPM. Audio path: the tempo is detected, this is "
                          "ignored. Import path: overrides the file's tempo "
@@ -232,198 +234,280 @@ def main():
         print("[licence] commercial mode: backends whose weights are "
               "non-commercial (MuScriptor, CC BY-NC) will be skipped")
 
-    # --- figure out the input mode (for friendly console output) ---
-    if args.demo:
-        print("[demo] using built-in sample melody")
-    elif not args.input:
+    inputs = list(args.input or [])
+    if not args.demo and not inputs:
         ap.error("provide an input file or use --demo")
-    elif is_midi(args.input):
-        print(f"[midi] reading {args.input}")
-    elif is_tab_file(args.input):
-        kind = ("Guitar Pro" if str(args.input).lower().endswith(
-            (".gp5", ".gp4", ".gp3", ".gtp")) else "ASCII text tab")
-        print(f"[import] reading {kind} {args.input} "
-              f"(fingering preserved, no re-arrangement)")
-    else:
-        # MuScriptor transcribes the whole mix and separates by labelling, so
-        # saying "separation=demucs" here would describe a run that is not
-        # happening (transcribe_audio short-circuits before L2 for it).
-        if args.amt == "muscriptor":
-            sep_label = "not used (muscriptor labels instruments itself)"
+    if len(inputs) > 1:
+        return _batch(args, inputs)
+    args.input = inputs[0] if inputs else None
+    return _run_one(args)
+
+
+def _batch(args, inputs):
+    """Run the whole CLI once per input, and keep going when one fails.
+
+    Ten songs at ten minutes each is a job you start and walk away from, so the
+    batch must not stop at the first bad file -- a corrupt download in the
+    middle should cost that one file, not the nine after it. Each failure is
+    reported and the summary at the end says how many of each.
+
+    Implemented by looping the *same* single-file path rather than by threading
+    a "batch" mode through the pipeline: every flag then behaves identically in
+    both modes, which is the only way a batch run can be trusted to match a
+    one-off run.
+    """
+    import copy
+    import time
+
+    out_dir = args.out
+    if out_dir.lower().endswith(".gp5"):
+        # `-o out.gp5` with many inputs: treat the stem as the directory, so
+        # the obvious typo produces out/song1.gp5 instead of an error.
+        out_dir = out_dir[:-4]
+    os.makedirs(out_dir, exist_ok=True)
+
+    cache_dir = args.notes_cache
+    if cache_dir:
+        os.makedirs(cache_dir, exist_ok=True)
+
+    n = len(inputs)
+    rows = []
+    started = time.time()
+    print(f"[batch] {n} files -> {out_dir}")
+    for i, path in enumerate(inputs, 1):
+        stem = os.path.splitext(os.path.basename(path))[0]
+        one = copy.copy(args)
+        one.input = path
+        one.out = os.path.join(out_dir, stem + ".gp5")
+        for flag in ("html", "pdf", "midi", "musicxml", "wav", "report"):
+            want = getattr(args, flag)
+            if want:
+                ext = os.path.splitext(want)[1] or ".out"
+                setattr(one, flag, os.path.join(out_dir, stem + ext))
+        if cache_dir:
+            one.notes_cache = os.path.join(cache_dir, stem + ".notes.json")
+        if args.dump_intermediate:
+            one.dump_intermediate = os.path.join(args.dump_intermediate, stem)
+
+        print(f"\n{'=' * 66}\n[{i}/{n}] {os.path.basename(path)}\n{'=' * 66}")
+        t0 = time.time()
+        try:
+            _run_one(one)
+            rows.append((path, True, "", time.time() - t0))
+        except SystemExit as exc:          # the body raises this for bad input
+            rows.append((path, False, str(exc), time.time() - t0))
+        except Exception as exc:           # noqa: BLE001 - one file, not the batch
+            rows.append((path, False, f"{type(exc).__name__}: {exc}",
+                         time.time() - t0))
+
+    ok = [r for r in rows if r[1]]
+    bad = [r for r in rows if not r[1]]
+    print(f"\n{'=' * 66}")
+    print(f"[batch] {len(ok)} ok, {len(bad)} failed, "
+          f"{time.time() - started:.0f}s total")
+    for path, _ok, err, took in bad:
+        print(f"  ✗ {os.path.basename(path)}  ({took:.0f}s)  {err}")
+    print(f"[batch] artifacts in {out_dir}")
+    return 0 if not bad else 1
+
+
+def _run_one(args):
+        # --- figure out the input mode (for friendly console output) ---
+        if args.demo:
+            print("[demo] using built-in sample melody")
+        elif not args.input:
+            raise SystemExit("provide an input file or use --demo")
+        elif is_midi(args.input):
+            print(f"[midi] reading {args.input}")
+        elif is_tab_file(args.input):
+            kind = ("Guitar Pro" if str(args.input).lower().endswith(
+                (".gp5", ".gp4", ".gp3", ".gtp")) else "ASCII text tab")
+            print(f"[import] reading {kind} {args.input} "
+                  f"(fingering preserved, no re-arrangement)")
         else:
-            sep_label = "off" if args.no_separate else (
-                "demucs" if demucs_available() else "passthrough")
-        amt_label = args.amt if args.amt != "auto" else (
-            "yourmt3+" if yourmt3_available() else "basic-pitch")
-        print(f"[audio] separation={sep_label}  amt={amt_label}")
+            # MuScriptor transcribes the whole mix and separates by labelling, so
+            # saying "separation=demucs" here would describe a run that is not
+            # happening (transcribe_audio short-circuits before L2 for it).
+            if args.amt == "muscriptor":
+                sep_label = "not used (muscriptor labels instruments itself)"
+            else:
+                sep_label = "off" if args.no_separate else (
+                    "demucs" if demucs_available() else "passthrough")
+            amt_label = args.amt if args.amt != "auto" else (
+                "yourmt3+" if yourmt3_available() else "basic-pitch")
+            print(f"[audio] separation={sep_label}  amt={amt_label}")
 
-    # --- decide the judgment backend ---
-    use_llm = bool(args.instruction) and is_llm_configured()
-    if args.llm:
-        use_llm = True
-    if use_llm and not is_llm_configured():
-        ap.error("--llm requested but no LLM provider is configured "
-                 "(set RESONOTE_LLM_API_KEY). The rules layer is the fallback.")
-    if args.judgment and not os.path.exists(args.judgment):
-        ap.error(f"--judgment {args.judgment}: file does not exist")
-    if not (args.input and is_tab_file(args.input)):
-        label = "file" if args.judgment else ("llm" if use_llm else "rules")
-        print(f"[judge] backend={label}"
-              + (f"  (reviewer answers from {args.judgment})" if args.judgment else "")
-              + ("" if use_llm or args.judgment or not args.instruction else
-                 "  (tip: set RESONOTE_LLM_API_KEY to enable LLM on "
-                 "--instruction)"))
+        # --- decide the judgment backend ---
+        use_llm = bool(args.instruction) and is_llm_configured()
+        if args.llm:
+            use_llm = True
+        if use_llm and not is_llm_configured():
+            ap.error("--llm requested but no LLM provider is configured "
+                     "(set RESONOTE_LLM_API_KEY). The rules layer is the fallback.")
+        if args.judgment and not os.path.exists(args.judgment):
+            ap.error(f"--judgment {args.judgment}: file does not exist")
+        if not (args.input and is_tab_file(args.input)):
+            label = "file" if args.judgment else ("llm" if use_llm else "rules")
+            print(f"[judge] backend={label}"
+                  + (f"  (reviewer answers from {args.judgment})" if args.judgment else "")
+                  + ("" if use_llm or args.judgment or not args.instruction else
+                     "  (tip: set RESONOTE_LLM_API_KEY to enable LLM on "
+                     "--instruction)"))
 
-    # --- run: import an existing tab, or the full audio pipeline (L1 -> L8) ---
-    # The clock matters here: transcription is minutes of silence on a full
-    # song, and a command that says nothing for ten minutes reads as hung.
-    from progress import StageProgress
-    progress = StageProgress()
-    if args.input and is_tab_file(args.input):
-        # pdf_path deliberately NOT passed: main() engraves the PDF for both
-        # paths from one place, so an imported tab gets the same publication
-        # output as an arranged one instead of the built-in writer.
-        res = run_import(
-            args.input,
-            gp5_path=args.out,
-            midi_path=args.midi,
-            wav_path=args.wav,
-            html_path=args.html,
-            musicxml_path=args.musicxml,
-            tempo=args.tempo,
-            title=args.title,
-            progress=progress,
-        )
-    else:
-        res = run(
-            args.input,
-            demo=args.demo,
-            tempo=args.tempo,
-            no_separate=args.no_separate,
-            amt=args.amt,
-            style=args.style,
-            instruction=args.instruction,
-            llm=use_llm,
-            techniques=not args.no_techniques,
-            gp5_path=args.out,
-            midi_path=args.midi,
-            wav_path=args.wav,
-            html_path=args.html,
-            musicxml_path=args.musicxml,
-            judgment_file=args.judgment,
-            title=args.title,
-            progress=progress,
-            notes_cache=args.notes_cache,
-            # Only render the audible previews when they were asked for. They
-            # are not free: the WAV one spawns MuseScore, which on a full song
-            # costs longer than everything after the transcription. A run that
-            # only wants the .gp5 should not pay for audio it never sees.
-            emit_wav=bool(args.wav),
-            emit_midi=bool(args.midi),
-        )
-    progress.done()
-
-    # --- friendly console output ---
-    print("[analysis]\n" + res.summary)
-
-    if args.emit_prompt:
-        if res.analysis is None:
-            ap.error("--emit-prompt needs the arranging path; import mode keeps "
-                     "the original fingering and judges nothing")
-        from arrangement import LLMJudgmentLayer, assign_roles, voice
-        # assign_roles -> voice, WITHOUT judge(): that is the exact state the
-        # judgment layer sees, so the prompt describes the real decision point
-        cand = voice(assign_roles(res.raw_notes, res.analysis))
-        cand.style = args.style
-        with open(args.emit_prompt, "w", encoding="utf-8") as f:
-            f.write(LLMJudgmentLayer._build_prompt(cand, args.instruction) + "\n")
-        print(f"[prompt] wrote {args.emit_prompt}"
-              f"  (answer it with --judgment <file>)")
-
-    rc = res.role_counts
-    if args.input and is_tab_file(args.input):
-        print(f"[import] kept {rc.get('melody', 0)} notes with their original "
-              f"fingering (no roles assigned, nothing re-arranged)")
-    else:
-        print(f"[arrange] melody={rc.get('melody', 0)}  bass={rc.get('bass', 0)}  "
-              f"harmony={rc.get('harmony', 0)}  (style={args.style})")
-    # Print the count rather than just "done": the figure is the only way to
-    # notice the inference loosening up on an input it does not suit.
-    if not (args.input and is_tab_file(args.input)) and not args.no_techniques:
-        print(f"[techniques] marked {res.technique_count} notes "
-              f"(hammer/pull-off, slide)")
-
-    print(f"Wrote {args.out}  ({len(res.placed)} notes, tempo={res.tempo:.1f}BPM)")
-    print()
-    print(res.ascii_tab)
-
-    if args.html:
-        print(f"\nWrote preview {args.html}")
-
-    if args.report:
-        from report import build_report
-        from transcribe import commercial_only
-        text = build_report(
-            res.placed, tempo=res.tempo,
-            title=args.title or os.path.splitext(
-                os.path.basename(args.out))[0],
-            notes={
-                "转写后端": (f"{args.amt}（商用模式：只用了许可允许商用的权重）"
-                             if commercial_only() else args.amt),
-            })
-        with open(args.report, "w", encoding="utf-8") as f:
-            f.write(text)
-        print(f"\nWrote checklist {args.report}")
-
-    if args.pdf:
-        # A real engraver wins when one is installed: it reads the MusicXML we
-        # derive from the same arrangement and does the spacing, beaming and
-        # page breaks we cannot. MusicXML, not the .gp5 -- see
-        # _musicxml_for_engraving for why the .gp5 route prints a treble staff.
-        from engraving import engrave, engraver_version, find_engraver
-        eng = find_engraver()
-        src = _musicxml_for_engraving(res, args)
-        backend = engraver_version(eng) if eng and src and os.path.exists(src) \
-            and engrave(src, args.pdf) else None
-        if not backend:
-            # No engraver on this machine: the zero-dependency writer is the
-            # floor, for both paths. An imported tab keeps its own tuning here,
-            # which is why the fallback is not the arranged-score shortcut.
-            from tab_pdf import write_tab_pdf
-            write_tab_pdf(res.placed, args.pdf, tempo=res.tempo,
-                          title=args.title or os.path.splitext(
-                              os.path.basename(args.pdf))[0],
-                          tuning=getattr(res, "tuning", None))
-        # import mode: run_import already wrote it, with the source tuning
-        if not args.musicxml and src and os.path.exists(src):
-            try:
-                os.unlink(src)       # our throwaway, not the user's artifact
-            except OSError:
-                pass
-        print(f"\nWrote tablature PDF {args.pdf}"
-              + (f"  (engraved by {backend})" if backend
-                 else "  (built-in writer; install MuseScore for print quality)"))
-    if args.midi:
-        print(f"\nWrote preview MIDI {args.midi}")
-    if args.musicxml:
-        print(f"\nWrote MusicXML {args.musicxml}")
-    if args.wav:
-        print(f"\nWrote preview WAV {args.wav}  (audio: {res.preview_backend})")
-
-    # Last, and never before the artifacts: the dump is diagnostics, and a
-    # diagnostics failure must not be able to cost the user their score.
-    if args.dump_intermediate:
-        if res.analysis is None:
-            print("\n[dump] skipped: import mode runs no L4/L5, so there is "
-                  "no analysis or arrangement judgment to report")
+        # --- run: import an existing tab, or the full audio pipeline (L1 -> L8) ---
+        # The clock matters here: transcription is minutes of silence on a full
+        # song, and a command that says nothing for ten minutes reads as hung.
+        from progress import StageProgress
+        progress = StageProgress()
+        if args.input and is_tab_file(args.input):
+            # pdf_path deliberately NOT passed: main() engraves the PDF for both
+            # paths from one place, so an imported tab gets the same publication
+            # output as an arranged one instead of the built-in writer.
+            res = run_import(
+                args.input,
+                gp5_path=args.out,
+                midi_path=args.midi,
+                wav_path=args.wav,
+                html_path=args.html,
+                musicxml_path=args.musicxml,
+                tempo=args.tempo,
+                title=args.title,
+                progress=progress,
+            )
         else:
-            _dump_analysis(res.analysis, args.dump_intermediate)
-            _dump_arrangement(res.raw_notes, res.analysis, args.instruction,
-                              args.style, args.dump_intermediate,
-                              backend="file" if args.judgment
-                              else ("llm" if use_llm else "rules"),
-                              edits_file=args.judgment or "")
+            res = run(
+                args.input,
+                demo=args.demo,
+                tempo=args.tempo,
+                no_separate=args.no_separate,
+                amt=args.amt,
+                style=args.style,
+                instruction=args.instruction,
+                llm=use_llm,
+                techniques=not args.no_techniques,
+                gp5_path=args.out,
+                midi_path=args.midi,
+                wav_path=args.wav,
+                html_path=args.html,
+                musicxml_path=args.musicxml,
+                judgment_file=args.judgment,
+                title=args.title,
+                progress=progress,
+                notes_cache=args.notes_cache,
+                # Only render the audible previews when they were asked for. They
+                # are not free: the WAV one spawns MuseScore, which on a full song
+                # costs longer than everything after the transcription. A run that
+                # only wants the .gp5 should not pay for audio it never sees.
+                emit_wav=bool(args.wav),
+                emit_midi=bool(args.midi),
+            )
+        progress.done()
+
+        # --- friendly console output ---
+        print("[analysis]\n" + res.summary)
+
+        if args.emit_prompt:
+            if res.analysis is None:
+                ap.error("--emit-prompt needs the arranging path; import mode keeps "
+                         "the original fingering and judges nothing")
+            from arrangement import LLMJudgmentLayer, assign_roles, voice
+            # assign_roles -> voice, WITHOUT judge(): that is the exact state the
+            # judgment layer sees, so the prompt describes the real decision point
+            cand = voice(assign_roles(res.raw_notes, res.analysis))
+            cand.style = args.style
+            with open(args.emit_prompt, "w", encoding="utf-8") as f:
+                f.write(LLMJudgmentLayer._build_prompt(cand, args.instruction) + "\n")
+            print(f"[prompt] wrote {args.emit_prompt}"
+                  f"  (answer it with --judgment <file>)")
+
+        rc = res.role_counts
+        if args.input and is_tab_file(args.input):
+            print(f"[import] kept {rc.get('melody', 0)} notes with their original "
+                  f"fingering (no roles assigned, nothing re-arranged)")
+        else:
+            print(f"[arrange] melody={rc.get('melody', 0)}  bass={rc.get('bass', 0)}  "
+                  f"harmony={rc.get('harmony', 0)}  (style={args.style})")
+        # Print the count rather than just "done": the figure is the only way to
+        # notice the inference loosening up on an input it does not suit.
+        if not (args.input and is_tab_file(args.input)) and not args.no_techniques:
+            print(f"[techniques] marked {res.technique_count} notes "
+                  f"(hammer/pull-off, slide)")
+
+        print(f"Wrote {args.out}  ({len(res.placed)} notes, tempo={res.tempo:.1f}BPM)")
+        print()
+        print(res.ascii_tab)
+
+        if args.html:
+            print(f"\nWrote preview {args.html}")
+
+        if args.report:
+            from report import build_report
+            from transcribe import commercial_only
+            text = build_report(
+                res.placed, tempo=res.tempo,
+                title=args.title or os.path.splitext(
+                    os.path.basename(args.out))[0],
+                notes={
+                    "转写后端": (f"{args.amt}（商用模式：只用了许可允许商用的权重）"
+                                 if commercial_only() else args.amt),
+                })
+            with open(args.report, "w", encoding="utf-8") as f:
+                f.write(text)
+            print(f"\nWrote checklist {args.report}")
+
+        if args.pdf:
+            # A real engraver wins when one is installed: it reads the MusicXML we
+            # derive from the same arrangement and does the spacing, beaming and
+            # page breaks we cannot. MusicXML, not the .gp5 -- see
+            # _musicxml_for_engraving for why the .gp5 route prints a treble staff.
+            from engraving import engrave, engraver_version, find_engraver
+            eng = find_engraver()
+            src = _musicxml_for_engraving(res, args)
+            backend = engraver_version(eng) if eng and src and os.path.exists(src) \
+                and engrave(src, args.pdf) else None
+            if not backend:
+                # No engraver on this machine: the zero-dependency writer is the
+                # floor, for both paths. An imported tab keeps its own tuning here,
+                # which is why the fallback is not the arranged-score shortcut.
+                from tab_pdf import write_tab_pdf
+                write_tab_pdf(res.placed, args.pdf, tempo=res.tempo,
+                              title=args.title or os.path.splitext(
+                                  os.path.basename(args.pdf))[0],
+                              tuning=getattr(res, "tuning", None))
+            # import mode: run_import already wrote it, with the source tuning
+            if not args.musicxml and src and os.path.exists(src):
+                try:
+                    os.unlink(src)       # our throwaway, not the user's artifact
+                except OSError:
+                    pass
+            print(f"\nWrote tablature PDF {args.pdf}"
+                  + (f"  (engraved by {backend})" if backend
+                     else "  (built-in writer; install MuseScore for print quality)"))
+        if args.midi:
+            print(f"\nWrote preview MIDI {args.midi}")
+        if args.musicxml:
+            print(f"\nWrote MusicXML {args.musicxml}")
+        if args.wav:
+            print(f"\nWrote preview WAV {args.wav}  (audio: {res.preview_backend})")
+
+        # Last, and never before the artifacts: the dump is diagnostics, and a
+        # diagnostics failure must not be able to cost the user their score.
+        if args.dump_intermediate:
+            if res.analysis is None:
+                print("\n[dump] skipped: import mode runs no L4/L5, so there is "
+                      "no analysis or arrangement judgment to report")
+            else:
+                _dump_analysis(res.analysis, args.dump_intermediate)
+                _dump_arrangement(res.raw_notes, res.analysis, args.instruction,
+                                  args.style, args.dump_intermediate,
+                                  backend="file" if args.judgment
+                                  else ("llm" if use_llm else "rules"),
+                                  edits_file=args.judgment or "")
+
 
 
 if __name__ == "__main__":
-    main()
+    # main() returns an exit code: _batch returns 1 when any file failed, so a
+    # caller can `&&` on success or a CI step can fail the job. Without sys.exit
+    # the value is discarded and every run exits 0, which hides batch failures.
+    sys.exit(main() or 0)
