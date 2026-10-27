@@ -169,7 +169,7 @@ def write_tab_pdf(placed: Sequence[PlacedNote],
                   tempo: float = 120.0,
                   title: str = "Resonote",
                   slots_per_measure: int = SLOTS_PER_MEASURE,
-                  slot_width: float = 11.0,
+                  slot_width: float = 13.0,
                   page_size: str = "A4",
                   landscape: bool = True,
                   tuning: Optional[Sequence[int]] = None,
@@ -221,11 +221,42 @@ def write_tab_pdf(placed: Sequence[PlacedNote],
     for (s, length, p) in items:
         cells.setdefault(s, {}).setdefault(p.string, p.fret)
 
+    # Technique connectors -- "7h9", "9p7", "7/9", the way a tab writes them.
+    # Built once, in slot space, because a connector needs *both* notes and the
+    # drawing loop only ever looks at one slot at a time.
+    tech_pairs: List[tuple] = []
+    by_string: dict = {}
+    for (s, _length, p) in sorted(items, key=lambda it: it[0]):
+        by_string.setdefault(p.string, []).append((s, p))
+    for seq in by_string.values():
+        for (ga, a), (gb, b) in zip(seq, seq[1:]):
+            t = getattr(b, "technique", None)
+            if t is not None and (t.hammer or t.pull_off):
+                tech_pairs.append((ga, a, gb, b, "h" if t.hammer else "p"))
+            ta = getattr(a, "technique", None)
+            if ta is not None and ta.slide and ta.slide == b.fret:
+                tech_pairs.append((ga, a, gb, b, "/"))
+
     def draw_system(first: int, last: int, top: float):
         n = last - first
         x0 = margin + gutter
         width = n * measure_w
         bottom = top - staff_h
+
+        def slot_x(g: int) -> Optional[float]:
+            """Centre of slot ``g`` if it falls on this system, else None.
+
+            ``g`` is a *global* slot index, so it has to be rebased on the
+            system's first measure before it can be turned into an x. Using it
+            raw is what drew the second and later systems' rhythm stems off the
+            page (x ≈ 1473 on a 842-pt page) while the fret numbers, which were
+            already rebased, sat in the right place.
+            """
+            rel = g - first * slots_per_measure
+            if not 0 <= rel < n * slots_per_measure:
+                return None
+            m, slot = divmod(rel, slots_per_measure)
+            return x0 + m * measure_w + slot * slot_width + slot_width / 2.0
 
         # staff lines
         for i in range(6):
@@ -239,10 +270,12 @@ def write_tab_pdf(placed: Sequence[PlacedNote],
         for m in range(n + 1):
             bx = x0 + m * measure_w
             pdf.line(bx, top, bx, bottom, 1.0 if (m == 0 or m == n) else 0.5)
-        # measure numbers
+        # measure numbers -- above the rhythm layer, not on top of it. They
+        # used to sit at top+4, which is exactly where the stems and beams are
+        # drawn, so every system read as "9 10 11" tangled in a comb of lines.
         for m in range(n):
             mx = x0 + m * measure_w + 2
-            pdf.text(mx, top + 4, str(first + m + 1), size=7)
+            pdf.text(mx, top + rhythm_h + 16, str(first + m + 1), size=7)
 
         # --- rhythm stems + beams, above the staff ------------------------
         # This is what makes the page read as music instead of a table of
@@ -258,10 +291,9 @@ def write_tab_pdf(placed: Sequence[PlacedNote],
 
         stem_x, eighth_x = {}, []
         for g in order:
-            if not (first * slots_per_measure <= g < last * slots_per_measure):
+            cx = slot_x(g)
+            if cx is None:
                 continue
-            m, slot = divmod(g, slots_per_measure)
-            cx = x0 + m * measure_w + slot * slot_width + slot_width / 2.0
             dur = min(atk[g], nxt[g] - g)
             y0 = top + 6.0
             pdf.line(cx, top + 1.0, cx, y0 + rhythm_h, 0.9)
@@ -290,12 +322,25 @@ def write_tab_pdf(placed: Sequence[PlacedNote],
                 hit = cells.get(g)
                 if not hit:
                     continue
-                cx = x0 + m * measure_w + slot * slot_width + slot_width / 2.0
+                cx = slot_x(g)
                 for s, fret in hit.items():
                     row = _ORDER.index(s)
                     ly = top - row * line_gap
                     pdf.text(cx, ly - BASELINE_SHIFT, str(fret),
                              size=8, align="center")
+
+        # technique connectors, at the midpoint between the two fret numbers:
+        # "7h9" reads as a hammer-on, "9p7" as a pull-off, "7/9" as a slide --
+        # the notation every tab uses, and the only layer here that could ever
+        # carry vibrato or a bend, since MuseScore draws neither.
+        for ga, a, gb, b, mark in tech_pairs:
+            xa, xb = slot_x(ga), slot_x(gb)
+            if xa is None or xb is None or a.string != b.string:
+                continue                    # the pair straddles a system break
+            row = _ORDER.index(a.string)
+            ly = top - row * line_gap
+            pdf.text((xa + xb) / 2.0, ly - BASELINE_SHIFT, mark,
+                     size=6.0, align="center")
         return bottom
 
     if not n_measures:

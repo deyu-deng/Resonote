@@ -149,3 +149,108 @@ class TestFretsSitOnTheirStringLine(unittest.TestCase):
                                    msg=f"digit at {x},{y} is not centred on a line")
             self.assertLess(y, near,
                             "baseline must be BELOW the line, not above it")
+
+
+class TestSystemsStayOnThePage(unittest.TestCase):
+    """Every system after the first used to be drawn off the right edge.
+
+    Slot indices are global, but the drawing code treated them as if they
+    started at the system's first measure: on a 842-pt landscape page the
+    second system's rhythm stems landed at x ≈ 1473. The fret numbers were
+    already rebased, so the tab looked half-right -- numbers in place, a comb
+    of stems hanging in the void -- which is exactly the kind of defect that
+    survives a "the file was written" check.
+    """
+
+    @staticmethod
+    def _content(placed):
+        fd, path = tempfile.mkstemp(suffix=".pdf")
+        os.close(fd)
+        try:
+            write_tab_pdf(placed, path, tempo=120.0)
+            raw = open(path, "rb").read()
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
+        return re.findall(rb"stream\n(.*?)\nendstream", raw, re.S)[0].decode("latin-1")
+
+    def test_no_drawing_lands_outside_the_page(self):
+        # 120 sixteenths = 15 measures, which is two systems at this width
+        placed = [pn(60 + (i % 5), i * 0.25, 0.25, string=1 + (i % 4),
+                     fret=3 + (i % 5)) for i in range(120)]
+        cs = self._content(placed)
+        xs = [float(m.group(1)) for m in re.finditer(
+            r"(?:^|\s)([\d.]+) [\d.]+ (?:m|l)\b", cs)]
+        self.assertTrue(xs)
+        self.assertLessEqual(max(xs), 842.0, "something was drawn off the page")
+        self.assertGreater(min(xs), 0.0)
+
+    def test_measure_numbers_clear_the_rhythm_layer(self):
+        placed = [pn(60 + (i % 5), i * 0.25, 0.25, string=1 + (i % 4),
+                     fret=3 + (i % 5)) for i in range(120)]
+        cs = self._content(placed)
+        # Measure numbers are 7pt text; stems and beams live just above the
+        # staff line. They used to be drawn at the same height, so every system
+        # read as "9 10 11" tangled in a comb of lines. Per system: the numbers
+        # must sit clear of every stem that belongs to it.
+        number_ys = [float(m.group(1)) for m in re.finditer(
+            r"BT \S+ 7 Tf [\d.]+ ([\d.]+) Td \((\d+)\) Tj ET", cs)]
+        stem_tops = [float(m.group(1)) for m in re.finditer(
+            r"0\.9 w [\d.]+ [\d.]+ m [\d.]+ ([\d.]+) l S", cs)]
+        self.assertTrue(number_ys and stem_tops)
+        for ny in number_ys:
+            near = [s for s in stem_tops if ny - 40 < s < ny + 40]
+            self.assertTrue(near, f"no stems found for the system at y={ny}")
+            self.assertLessEqual(max(near), ny - 8,
+                                 f"a stem at y={max(near)} runs into the "
+                                 f"measure number at y={ny}")
+
+
+class TestTechniqueConnectors(unittest.TestCase):
+    """The fallback writer can mark techniques too -- and it is the only
+    engraver we have that could ever draw a vibrato or a bend, since MuseScore
+    renders neither. Connectors follow the notation every tab uses: 7h9, 9p7,
+    7/9."""
+
+    @staticmethod
+    def _content(placed):
+        fd, path = tempfile.mkstemp(suffix=".pdf")
+        os.close(fd)
+        try:
+            write_tab_pdf(placed, path, tempo=120.0)
+            raw = open(path, "rb").read()
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
+        return re.findall(rb"stream\n(.*?)\nendstream", raw, re.S)[0].decode("latin-1")
+
+    def _pair(self, f_a, f_b, string=1):
+        from technique import infer_techniques
+        from arrange import OPEN_MIDI
+        placed = [
+            PlacedNote(pitch=OPEN_MIDI[string] + f_a, onset=0.0, duration=0.25,
+                       string=string, fret=f_a, finger=1, role="m"),
+            PlacedNote(pitch=OPEN_MIDI[string] + f_b, onset=0.25, duration=0.25,
+                       string=string, fret=f_b, finger=2, role="m"),
+        ]
+        return infer_techniques(placed, tempo=120.0)
+
+    def test_hammer_on_is_printed_as_h(self):
+        self.assertIn("(h) Tj", self._content(self._pair(5, 6)))
+
+    def test_pull_off_is_printed_as_p(self):
+        self.assertIn("(p) Tj", self._content(self._pair(6, 5)))
+
+    def test_slide_is_printed_as_a_slash(self):
+        self.assertIn("(/) Tj", self._content(self._pair(5, 9)))
+
+    def test_a_plain_scale_prints_no_connector(self):
+        from arrange import OPEN_MIDI
+        placed = [PlacedNote(pitch=OPEN_MIDI[1] + 5, onset=0.0, duration=0.25,
+                             string=1, fret=5, finger=1, role="m"),
+                  PlacedNote(pitch=OPEN_MIDI[2] + 5, onset=0.25, duration=0.25,
+                             string=2, fret=5, finger=1, role="m")]
+        cs = self._content(placed)
+        self.assertNotIn("(h) Tj", cs)
+        self.assertNotIn("(p) Tj", cs)
+        self.assertNotIn("(/) Tj", cs)
