@@ -215,6 +215,21 @@ button, .btn {
 .dl { display: flex; flex-direction: column; gap: .6rem; }
 
 .tab-card { overflow-x: auto; }
+/* The rendered tab lives in an iframe: alphaTab draws on a canvas and owns its
+   own fonts/layout, so embedding it is far cheaper than re-implementing the
+   viewer here -- and it is the same file the "Tab preview" link opens. */
+.tab-frame {
+  width: 100%; height: 520px; border: 0; border-radius: 12px;
+  background: var(--surface, #fff);
+}
+details.ascii { margin-top: .9rem; }
+details.ascii > summary {
+  cursor: pointer; font-size: .82rem; color: var(--muted);
+  list-style: none;
+}
+details.ascii > summary::-webkit-details-marker { display: none; }
+details.ascii > summary::before { content: "▸ "; }
+details.ascii[open] > summary::before { content: "▾ "; }
 pre.tab {
   margin: 0; font-family: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   font-size: clamp(.7rem, 2.4vw, .95rem); line-height: 1.5;

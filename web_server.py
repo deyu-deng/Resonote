@@ -26,7 +26,8 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-from pipeline import run
+from pipeline import run, run_import
+from importers import is_tab_file
 from arrangement import is_llm_configured
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -109,19 +110,35 @@ def arrange_request(body: bytes, filename: str, params: dict) -> dict:
         if params.get("llm", False) and not is_llm_configured():
             return {"ok": False,
                     "error": "LLM requested but RESONOTE_LLM_API_KEY is not set."}
-        res = run(
-            input_path,
-            demo=is_demo,
-            no_separate=params.get("no_separate", False),
-            amt=params.get("amt", "auto"),
-            style=params.get("style", "fingerstyle"),
-            instruction=instruction,
-            llm=use_llm,
-            gp5_path=os.path.join(out_dir, "out.gp5"),
-            midi_path=os.path.join(out_dir, "out.mid"),
-            wav_path=os.path.join(out_dir, "out.wav"),
-            html_path=os.path.join(out_dir, "preview.html"),
-        )
+        # A tab somebody already made is ground truth: importing keeps their
+        # string/fret choices and only re-typesets. That is a different job
+        # from arranging, and it is the difference between "give me my own PDF
+        # of this tab" and "invent me a tab for this recording" -- so the file
+        # extension decides, exactly as it does on the command line.
+        if input_path and is_tab_file(filename):
+            res = run_import(
+                input_path,
+                gp5_path=os.path.join(out_dir, "out.gp5"),
+                midi_path=os.path.join(out_dir, "out.mid"),
+                wav_path=os.path.join(out_dir, "out.wav"),
+                html_path=os.path.join(out_dir, "preview.html"),
+            )
+            mode = "import"
+        else:
+            res = run(
+                input_path,
+                demo=is_demo,
+                no_separate=params.get("no_separate", False),
+                amt=params.get("amt", "auto"),
+                style=params.get("style", "fingerstyle"),
+                instruction=instruction,
+                llm=use_llm,
+                gp5_path=os.path.join(out_dir, "out.gp5"),
+                midi_path=os.path.join(out_dir, "out.mid"),
+                wav_path=os.path.join(out_dir, "out.wav"),
+                html_path=os.path.join(out_dir, "preview.html"),
+            )
+            mode = "arrange"
     except Exception as exc:  # surface a usable message to the UI
         return {"ok": False, "error": str(exc)}
     finally:
@@ -133,7 +150,19 @@ def arrange_request(body: bytes, filename: str, params: dict) -> dict:
 
     return {
         "ok": True,
+        "mode": mode,          # "arrange" (we invented it) vs "import" (we kept it)
         "ascii_tab": res.ascii_tab,
+        # Notes as beats, for the in-page SVG preview. Sending them means the
+        # browser draws the tab instead of showing a <pre> of ASCII art --
+        # which is what a GUI is for. Capped by the client, not here, so a
+        # caller can render as much as it wants.
+        "notes": [
+            {"string": p.string, "fret": p.fret, "finger": p.finger,
+             "onset": round(p.onset * float(res.tempo or 120.0) / 60.0, 3),
+             "duration": round(p.duration * float(res.tempo or 120.0) / 60.0, 3),
+             "role": p.role or ""}
+            for p in res.placed
+        ],
         "summary": res.summary,
         "tempo": res.tempo,
         "key": res.key,

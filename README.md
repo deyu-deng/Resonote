@@ -53,7 +53,7 @@ $PY main.py song.gp5 -o mine.gp5 --pdf mine.pdf
 $PY main.py song.mid -o out.gp5 \
     --instruction "突出主旋律，和声点缀少而精，整体简单一些" --llm
 
-# Web 界面
+# Web 界面（浏览器打开 http://127.0.0.1:8000）
 $PY web_server.py --port 8000
 ```
 
@@ -73,7 +73,7 @@ $PY web_server.py --port 8000
 | L6.5 | **技法推断**（击勾弦/滑音） | `technique.py` | 自研（保守规则，可 `--no-techniques` 关） |
 | L7 | 量化：onset/duration 吸附到节拍网格 | `quantize.py` | 自研 |
 | L8 | 导出 GP5 / MusicXML / MIDI / WAV / PDF | 见下 | **pyguitarpro** (LGPL)、**pretty_midi** (MIT)、alphaTab (MPL-2.0)、**MuseScore Studio** (GPL，外部进程，PDF + 试听) |
-| L9 | Web UI（stdlib http.server + 静态页） | `web_server.py` + `web/` | alphaTab 渲染 |
+| L9 | Web UI（stdlib http.server + 静态页） | `web_server.py` + `web/` | 自写 SVG 六线谱 |
 
 **设计原则：能用成熟开源就不自研。** 自研的只有三块：L4 乐理、L5/L6 编曲与指法（产品差异化核心，无成熟开源方案）、各格式的导出 writer。
 
@@ -106,7 +106,7 @@ $PY web_server.py --port 8000
 | `.musicxml` | 标准交换，出版级渲染用 MuseScore 打开 | 自写（语法按官方教程逐条核对，alphaTab 独立验证过） |
 | `.pdf` | 打印对照（**出版级**） | **MuseScore Studio 无头排版**；没装则降级自写 `tab_pdf`（会打印用的是哪个） |
 | `.mid` / `.wav` | 试听 | pretty_midi / **MuseScore 渲染（真吉他音色）**；都没装则降级 Karplus-Strong |
-| `.html` | 浏览器预览（alphaTab 渲染 + 试听） | 自写 |
+| `.html` | 浏览器预览：ASCII 六线谱 + 逐音表 + 试听 | 自写（**不是** alphaTab） |
 | `.md` 报告 | 打印前该看哪儿：左手按不出的地方、高把位、逐条技法核对 | `report.py` |
 
 调弦全链路保留：DADGAD、Drop D 等非标准调弦从输入贯穿到 GP5/MusicXML/PDF。
@@ -345,7 +345,7 @@ report.py         出谱报告：按不出的地方 / 高把位 / 技法逐条�
 importers.py      GP3/4/5 + ASCII 文本谱导入
 models.py         Note / PlacedNote / Technique / STANDARD_TUNING / tuning_labels
 web_server.py     Web 后端
-web/              前端（alphaTab 渲染）
+web/              前端（自写 SVG 六线谱渲染器 tablature.js）
 tests/            261 个测试（test_m1..m20 编号按里程碑）
 experiments/      OMR 原型 / GP7 转换 / 可弹性核验 / 节拍对照 bench_beats.py /
                   **eval_guitarset.py（Ground Truth 评分器）+ guitarset_baseline.json** /

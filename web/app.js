@@ -19,6 +19,8 @@
   const resultEl  = $("#result");
   const statsEl   = $("#stats");
   const tabEl     = $("#tab");
+  const frameEl   = $("#frame");
+  const tabScope  = $("#tabScope");
   const audioEl   = $("#audio");
   const dlGp5  = $("#dlGp5");
   const dlMidi = $("#dlMidi");
@@ -95,6 +97,7 @@
   function renderResult(d) {
     const rc = d.role_counts || {};
     statsEl.innerHTML =
+      chip("Mode", d.mode === "import" ? "导入（保留原指法）" : "编配") +
       chip("Key", d.key || "—") +
       chip("Tempo", Math.round(d.tempo) + " BPM") +
       chip("Notes", d.note_count) +
@@ -108,6 +111,18 @@
     dlMidi.href = d.midi_url;
     dlHtml.href = d.html_url;
     tabEl.textContent = d.ascii_tab;
+    // A whole song is ~450 beats wide: drawing all of it gives a strip nobody
+    // can read. Show the opening phrase and say so, rather than pretending the
+    // page contains the piece.
+    const BEATS_SHOWN = 32;
+    const shown = (d.notes || []).filter((n) => n.onset < BEATS_SHOWN);
+    if (shown.length && window.TAB) {
+      TAB.render(frameEl, shown, {});
+      tabScope.textContent = `first ${BEATS_SHOWN / 4} bars`;
+    } else {
+      frameEl.innerHTML = "";
+      tabScope.textContent = "";
+    }
 
     clearStatus();
     resultEl.hidden = false;

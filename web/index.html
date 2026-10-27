@@ -58,13 +58,14 @@
 
     <!-- drop zone -->
     <section id="drop" class="dropzone glass" tabindex="0" role="button"
-             aria-label="Upload a MIDI or audio file">
+             aria-label="Upload an audio file, a MIDI file, or an existing tab">
       <div class="dz-inner">
         <div class="dz-icon" aria-hidden="true">⤓</div>
         <p class="dz-title">Drag &amp; drop a file here</p>
-        <p class="dz-sub">or click to browse · <strong>.mid / .midi / .mp3 / .wav</strong></p>
+        <p class="dz-sub">or click to browse · <strong>.mp3 / .wav / .mid / .gp5 / .tab</strong></p>
       </div>
-      <input id="file" type="file" accept=".mid,.midi,.mp3,.wav,audio/*" hidden>
+      <input id="file" type="file" hidden
+             accept=".mid,.midi,.mp3,.wav,.flac,.ogg,audio/*,.gp5,.gp4,.gp3,.gtp,.txt,.tab">
     </section>
 
     <!-- status -->
@@ -91,8 +92,12 @@
       </div>
 
       <div class="card glass tab-card">
-        <h3>Tablature</h3>
-        <pre id="tab" class="tab"></pre>
+        <h3>Tablature <span class="hint" id="tabScope"></span></h3>
+        <div id="frame" class="tab-frame"></div>
+        <details class="ascii">
+          <summary>Plain-text tab (copyable, whole piece)</summary>
+          <pre id="tab" class="tab"></pre>
+        </details>
       </div>
     </section>
   </main>
@@ -101,6 +106,7 @@
     <span>Resonote · melody → fingerstyle guitar tab</span>
   </footer>
 
+  <script src="./tablature.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
