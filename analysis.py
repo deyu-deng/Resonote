@@ -347,7 +347,36 @@ def detect_beats(notes: Sequence[Note],
 # --------------------------------------------------------------------------- #
 # Bar / chord segmentation helpers
 # --------------------------------------------------------------------------- #
-def _build_bars(beats: List[float], notes_end: float, beats_per_bar: int = 4) -> List[Tuple[float, float]]:
+def _build_bars(beats: List[float], notes_end: float, beats_per_bar: int = 4,
+                downbeats: Optional[List[float]] = None,
+                notes_start: float = 0.0) -> List[Tuple[float, float]]:
+    """Bar boundaries for the chord/section timeline.
+
+    Two ways to place the lines. The default chunks the beat grid
+    ``beats_per_bar`` at a time starting at ``beats[0]`` -- which silently
+    assumes the first detected beat is a downbeat. When the tracker also
+    reported downbeats (``beats.py`` returns them from beat_this), the lines
+    are drawn between real downbeats instead: a song whose first grid beat is
+    beat 3 of an intro pickup no longer gets every chord boundary shifted two
+    beats late. The chunking stays as the fallback for every way the downbeat
+    track can be unusable (too sparse, a lost downbeat welding two bars into
+    one) -- see :func:`_bars_from_downbeats`.
+    """
+    bars = None
+    if downbeats and len(downbeats) >= 2 and len(beats) >= 2:
+        bars = _bars_from_downbeats(beats, notes_end, downbeats)
+    if bars is None:
+        bars = _bars_by_chunking(beats, notes_end, beats_per_bar)
+    # A note that starts before the first grid beat (AMT pickups, or a tracker
+    # that only locks on after the intro) sat outside every bar and was
+    # invisible to the chord timeline. Pull the first line back over it.
+    if bars and notes_start < bars[0][0]:
+        bars[0] = (notes_start, bars[0][1])
+    return bars
+
+
+def _bars_by_chunking(beats: List[float], notes_end: float,
+                      beats_per_bar: int) -> List[Tuple[float, float]]:
     if len(beats) < 2:
         return [(beats[0] if beats else 0.0, max(notes_end, 1.0))]
     bars: List[Tuple[float, float]] = []
@@ -364,6 +393,50 @@ def _build_bars(beats: List[float], notes_end: float, beats_per_bar: int = 4) ->
     if not bars:
         bars = [(beats[0], max(notes_end, beats[0] + 1.0))]
     return bars
+
+
+def _bars_from_downbeats(beats: List[float], notes_end: float,
+                         downbeats: List[float]) -> Optional[List[Tuple[float, float]]]:
+    """Bar boundaries straight from the downbeat track, or None when that
+    track cannot describe a usable bar grid.
+
+    The guards are ordered by how loud the failure would be on a printed
+    score. Any gap outside ~1.5-6.5 beats means the tracker lost a downbeat
+    (welding two bars into one, so every chord inside reads a bar late) or is
+    subdividing; in both cases the plain beat chunking is the safer answer,
+    so the whole track is rejected rather than repaired bar by bar.
+    """
+    from statistics import median
+    diffs = [beats[i + 1] - beats[i] for i in range(len(beats) - 1)]
+    period = median(diffs)
+    if period <= 0:
+        return None
+
+    # snap each downbeat to its nearest grid beat; duplicates collapse
+    idx = sorted({min(range(len(beats)), key=lambda j: abs(beats[j] - d))
+                  for d in downbeats})
+    idx = [i for i in idx if i > 0]          # index 0 adds no interior line
+    if len(idx) < 2:
+        return None
+
+    def gap_beats(a: int, b: int) -> float:
+        return (beats[b] - beats[a]) / period
+
+    if not all(1.5 <= gap_beats(a, b) <= 6.5 for a, b in zip(idx, idx[1:])):
+        return None
+    if gap_beats(0, idx[0]) > 6.5:           # "pickup" that long is a lost
+        return None                          # downbeat, not an intro
+
+    boundaries = [0] + idx
+    bars = [(beats[boundaries[i]], beats[boundaries[i + 1]])
+            for i in range(len(boundaries) - 1)]
+    # whatever the last downbeat leaves behind (the tail of the grid, plus
+    # trailing notes) closes the last bar, same as the chunking path
+    if beats[-1] > beats[boundaries[-1]]:
+        bars.append((beats[boundaries[-1]], beats[-1]))
+    if bars and notes_end > bars[-1][1]:
+        bars[-1] = (bars[-1][0], notes_end)
+    return bars or None
 
 
 def _chord_timeline(notes: Sequence[Note], bars: List[Tuple[float, float]],
@@ -546,7 +619,9 @@ def analyze(notes: Sequence[Note],
             downbeats = got["downbeats"]
             grid_backend = "beat_this"
 
-    bars = _build_bars(beats, max((n.onset + n.duration for n in notes), default=0.0))
+    bars = _build_bars(beats, max((n.onset + n.duration for n in notes), default=0.0),
+                       downbeats=downbeats or None,
+                       notes_start=min((n.onset for n in notes), default=0.0))
     chords = _chord_timeline(notes, bars, allow_extensions=allow_ext)
     # Harmony changes at most once per bar; shorter segments are detection
     # noise and would each spawn a full triad downstream.
@@ -628,7 +703,8 @@ def _analyze_madmom(notes: Sequence[Note], audio, sr) -> AnalysisResult:
 
     # sections: reuse the rule engine's repetition detector on the madmom bars
     bars = _build_bars([float(b) for b in beats],
-                       max((n.onset + n.duration for n in notes), default=0.0))
+                       max((n.onset + n.duration for n in notes), default=0.0),
+                       notes_start=min((n.onset for n in notes), default=0.0))
     bar_labels: List[Optional[str]] = []
     for (b0, b1) in bars:
         active = [c for c in chords if c.start < b1 and c.end > b0]

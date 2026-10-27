@@ -5,7 +5,7 @@
 - **输入**：mp3/wav 音频、MIDI、Guitar Pro 3/4/5（.gp3/.gp4/.gp5/.gtp）、ASCII 文本谱（.txt/.tab）
 - **输出**：`.gp5`（编辑）、`.musicxml`（标准交换）、MIDI、WAV 试听、HTML 预览、PDF（出版级）
 - **核心思路**：好谱子是**减法**——分离出主旋律 + 低音支撑 + 少量和声点缀，而不是复刻整曲音频
-- 测试：**333 个**（`pytest tests/`）——Windows 端实测全绿
+- 测试：**348 个**（`pytest tests/`）——Windows 端实测全绿
 - **eval**：`experiments/eval_guitarset.py` 拿 GuitarSet（CC BY 4.0，真实木吉他 + 每音的弦/品标注）打真实分，基线见 `experiments/guitarset_baseline.json`
 
 ---
@@ -253,7 +253,7 @@ LLM edit: drop harmony = 1.06（为了突出主旋律，和声应点缀少而精
 
 ```bash
 # 1. 全量测试
-$PY -m pytest tests/ -q                         # 333 个
+$PY -m pytest tests/ -q                         # 348 个
 
 # 2. 可弹性核验（同时音数 / 品位跨度——人手只有 4-5 品）
 $PY experiments/verify_playability.py [产物.gp5]   # 默认取 runs/ 下最新
@@ -386,7 +386,7 @@ runs/             每次跑出来的产物按日期归档（gitignore），仓�
 
 ## 8. 当前状态与待办
 
-**已完成里程碑**：M1-M21（详见 tests/ 编号）。最近：**M21 指法换代**（`fingering.py`：Viterbi over (手位, 弦)，权重用结构化感知机在 GuitarSet 240 段上拟合，留出集 string 一致率 **0.611 → 0.819**；`arrange.py` 收尾改为按角色让路的同弦消解 + 就近品距换弦）、**M20 拍点网格修复**（`beats._base_period` 从 IBI 整数倍结构恢复周期，破损网格重建，12 测试）、**M19 PDF 改为从 MusicXML 排版**（修掉「PDF 是五线谱不是六线谱」：`main._musicxml_for_engraving()` + `musicxml_export` 补 `<backup>` + 纯休止声部不写）、**M18 指弹技法渲染通路**（`technique.py` + GP5 `NoteEffect` + MusicXML `<technical>`）、**MuseScore 兼做试听渲染器**（PDF/WAV 一个工具）、**GuitarSet Ground Truth eval**（`experiments/eval_guitarset.py`）。
+**已完成里程碑**：M1-M25（详见 tests/ 编号）。最近：**M25 小节线读重拍**（`analysis._build_bars` 接上 `downbeats`：小节线画在真实重拍之间、弱起小节前置；`pipeline.measure_anchor` 把第一重拍传给三个导出器——.gp5/MusicXML/PDF 的小节线不再锚在"第一个音"上；重拍轨缺失/丢拍时保守回退按 4 拍切块，15 测试）、**M24 转写缓存**（`--notes-cache`，L3 只付一次）、**M23 阶段进度**（`transcribing 3:41` 原地刷新）、**M22 出谱报告**（`--report` 列出按不出来的小节）、**M21 指法换代**（`fingering.py`：Viterbi over (手位, 弦)，权重用结构化感知机在 GuitarSet 240 段上拟合，留出集 string 一致率 **0.611 → 0.819**；`arrange.py` 收尾改为按角色让路的同弦消解 + 就近品距换弦）、**M20 拍点网格修复**（`beats._base_period` 从 IBI 整数倍结构恢复周期，破损网格重建，12 测试）、**M19 PDF 改为从 MusicXML 排版**（修掉「PDF 是五线谱不是六线谱」：`main._musicxml_for_engraving()` + `musicxml_export` 补 `<backup>` + 纯休止声部不写）、**M18 指弹技法渲染通路**（`technique.py` + GP5 `NoteEffect` + MusicXML `<technical>`）、**MuseScore 兼做试听渲染器**（PDF/WAV 一个工具）、**GuitarSet Ground Truth eval**（`experiments/eval_guitarset.py`）。
 
 **本机已装好的外部工具**（都不经 brew：brew 6.0.9 比 tap/bottle 元数据旧）：
 
@@ -433,7 +433,7 @@ git config --global --unset http.proxy && git config --global --unset https.prox
 
 **已核实为死路 / 不要碰**：madmom（PyPI 停在 2018，3.10+ 装不上，许可证暧昧）、YourMT3+（`yourmt3-plus` 在 PyPI 404，上游仓库 2024-11 冻结）、MR-MT3（无官方实现）、TuxGuitar（无头 CLI 不存在，PDF 只在 GUI 里）、alphaTab 做印刷（**没有分页**，官方文档自己写着 "no strict print-page display yet"）、**TART（ISMIR 2026）**（架构与我们同构、数字也好看，但**论文页无代码无权重**，且它做的是"把吉他录音转成谱"不是"把一首歌编成一把吉他"——后者才是产品，分道扬镳在 L5）、**端到端 audio→tab 替代整条管线**（同前一条：L5 的减法编配无处安放）。
 
-**未解决**：`transcribe.py` 的 YourMT3 后端（38 处引用、被 test_m1 断言）与 `analysis.py` 的 madmom 后端（34 处引用）都是**不可能被满足的扩展点**——前者上游冻结且 PyPI 无此包，后者装不上 3.10+。它们目前能优雅失败，所以没在其它改动里顺手删；清理需要单独一次，连测试一起改。另：整曲混音转写 F1≈0.43（2026 年流行多轨的客观基线只有 onset F1≈29%，所以天花板在 L3 不在编曲），但 **solo 吉他录音上实测 F1≈0.74**（GuitarSet eval）——这两个数字不矛盾，是不同输入难度；Web 无鉴权；**downbeat 已检测到但还没被用上**——`beats.py` 现在从波形取回拍点和重拍，但小节线仍锚在第一个音上，`analysis._build_bars` 与两个导出器的 anchor 都还没读 `analysis.downbeats`。
+**未解决**：`transcribe.py` 的 YourMT3 后端（38 处引用、被 test_m1 断言）与 `analysis.py` 的 madmom 后端（34 处引用）都是**不可能被满足的扩展点**——前者上游冻结且 PyPI 无此包，后者装不上 3.10+。它们目前能优雅失败，所以没在其它改动里顺手删；清理需要单独一次，连测试一起改。另：整曲混音转写 F1≈0.43（2026 年流行多轨的客观基线只有 onset F1≈29%，所以天花板在 L3 不在编曲），但 **solo 吉他录音上实测 F1≈0.74**（GuitarSet eval）——这两个数字不矛盾，是不同输入难度；Web 无鉴权。~~downbeat 已检测到但还没被用上~~ → **M25 已接上**：小节线画在真实重拍之间（`_build_bars` + `pipeline.measure_anchor`），三个导出器共用这个锚点，弱起音符有独立的前置小节而不是被钳到第 1 拍。
 
 
 ---

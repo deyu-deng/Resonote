@@ -135,12 +135,14 @@ def _musicxml_for_engraving(res, args) -> Optional[str]:
     if args.musicxml and os.path.exists(args.musicxml):
         return args.musicxml
     from musicxml_export import write_musicxml
+    from pipeline import measure_anchor
     stem = os.path.splitext(args.pdf)[0]
     tmp = stem + ".musicxml"
     write_musicxml(res.placed, tmp, tempo=res.tempo,
                    title=args.title or os.path.splitext(
                        os.path.basename(args.pdf))[0],
-                   tuning=getattr(res, "tuning", None))
+                   tuning=getattr(res, "tuning", None),
+                   anchor=measure_anchor(getattr(res, "analysis", None)))
     return tmp
 
 
@@ -470,10 +472,12 @@ def _run_one(args):
                 # floor, for both paths. An imported tab keeps its own tuning here,
                 # which is why the fallback is not the arranged-score shortcut.
                 from tab_pdf import write_tab_pdf
+                from pipeline import measure_anchor
                 write_tab_pdf(res.placed, args.pdf, tempo=res.tempo,
                               title=args.title or os.path.splitext(
                                   os.path.basename(args.pdf))[0],
-                              tuning=getattr(res, "tuning", None))
+                              tuning=getattr(res, "tuning", None),
+                              anchor=measure_anchor(getattr(res, "analysis", None)))
             # import mode: run_import already wrote it, with the source tuning
             if not args.musicxml and src and os.path.exists(src):
                 try:

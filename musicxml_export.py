@@ -286,7 +286,8 @@ def _finger_marks(placed: Sequence[PlacedNote], tempo: float) -> set:
 def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
                    title: str = "Resonote",
                    tuning: Optional[Sequence[int]] = None,
-                   staves: int = 1) -> str:
+                   staves: int = 1,
+                   anchor: Optional[float] = None) -> str:
     """Render an arrangement as MusicXML.
 
     ``staves=1`` (default) is tablature, which MuseScore renders correctly.
@@ -298,6 +299,14 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
     measure-length <backup>, which is a different layout job from the voice
     grouping below. Kept here because the encoding is already correct for
     alphaTab; do not ship it as an engraving option until it is verified.
+
+    ``anchor`` is the timeline position of measure 1's first beat, in seconds
+    -- the first detected downbeat when the tracker found one. Left None, the
+    grid starts at the first note, which puts the bar lines wherever the
+    transcription happened to begin rather than where the music's bars are.
+    A pickup before the anchor is handled by backing the grid off whole
+    measures, so the pickup gets its own leading measure (rests in front of
+    it) instead of being clamped onto beat 1 of measure 1.
     """
     if staves not in (1, 2):
         raise ValueError(f"staves must be 1 (tab) or 2 (staff + tab), got {staves}")
@@ -305,13 +314,15 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
     if len(tuning) != 6:
         raise ValueError(f"tuning must list 6 pitches, got {len(tuning)}")
 
-    if placed:
-        anchor = min(p.onset for p in placed)
-    else:
-        anchor = 0.0
+    slots_per_sec = tempo / 30.0                  # eighth notes per second
+    first = min((p.onset for p in placed), default=0.0)
+    if anchor is None:
+        anchor = first
+    elif first < anchor - 1e-6:
+        bar_sec = SLOTS_PER_MEASURE / slots_per_sec
+        anchor -= bar_sec * math.ceil((anchor - first) / bar_sec)
     finger_marks = _finger_marks(placed, tempo)
     tech_marks = _xml_technique_marks(placed)
-    slots_per_sec = tempo / 30.0                  # eighth notes per second
 
     # (start_slot, length, note) -- length capped at the next attack on the
     # same string, exactly like the GP5 exporter
@@ -512,9 +523,10 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
 def write_musicxml(placed, out_path, tempo: float = 120.0,
                    title: str = "Resonote",
                    tuning: Optional[Sequence[int]] = None,
-                   staves: int = 1) -> str:
+                   staves: int = 1,
+                   anchor: Optional[float] = None) -> str:
     xml = build_musicxml(placed, tempo=tempo, title=title, tuning=tuning,
-                         staves=staves)
+                         staves=staves, anchor=anchor)
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(xml)
     return out_path

@@ -113,6 +113,21 @@ def is_midi(path: str) -> bool:
     return path.lower().endswith((".mid", ".midi"))
 
 
+def measure_anchor(analysis) -> Optional[float]:
+    """Timeline position of measure 1's first beat, or None when unknown.
+
+    The first *detected downbeat* when the beat tracker reported one --
+    ``beats[0]`` is not necessarily a downbeat, and every measure line in
+    every exporter inherits whichever choice is made here. None (no analysis,
+    import path, tracker found nothing) leaves the exporters on their
+    first-note behaviour, so callers can just pass this through.
+    """
+    downbeats = getattr(analysis, "downbeats", None)
+    if downbeats:
+        return float(downbeats[0])
+    return None
+
+
 @dataclass
 class PipelineResult:
     placed: List[PlacedNote]
@@ -274,7 +289,12 @@ def run(input_path: Optional[str] = None, *,
     if techniques:
         placed = infer_techniques(placed, eff_tempo)
 
-    anchor = analysis.beats[0] if analysis.beats else 0.0
+    # Measure grids start on a downbeat, not wherever the first note (or the
+    # first detected beat) happened to land: with one wrong anchor every bar
+    # line in the .gp5, the MusicXML and the PDF is shifted off the music.
+    downbeat = measure_anchor(analysis)
+    anchor = downbeat if downbeat is not None else \
+        (analysis.beats[0] if analysis.beats else 0.0)
     # The song's own name, not a placeholder: this lands in the printed score's
     # title block, and "Resonote" on every export is what a template says, not
     # what a person wants to hand someone.
@@ -295,7 +315,7 @@ def run(input_path: Optional[str] = None, *,
     if musicxml_path:
         from musicxml_export import write_musicxml
         write_musicxml(placed, musicxml_path, tempo=eff_tempo,
-                       title=score_title)
+                       title=score_title, anchor=downbeat)
 
     wav_bytes = None
 

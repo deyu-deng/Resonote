@@ -139,12 +139,24 @@ class _Pdf:
         return path
 
 
-def _grid(placed: Sequence[PlacedNote], tempo: float, slots_per_measure: int):
-    """Notes -> (slot index, PlacedNote) on the eighth-note grid."""
+def _grid(placed: Sequence[PlacedNote], tempo: float, slots_per_measure: int,
+          anchor: Optional[float] = None):
+    """Notes -> (slot index, PlacedNote) on the eighth-note grid.
+
+    ``anchor`` is the timeline position of slot 0 -- the first detected
+    downbeat when there is one. Left None the grid starts at the first note.
+    A pickup before the anchor backs the grid off whole measures, so the
+    pickup opens its own measure instead of being clamped onto beat 1.
+    """
     if not placed:
         return [], 0
-    anchor = min(p.onset for p in placed)
     slots_per_sec = tempo / 30.0
+    first = min(p.onset for p in placed)
+    if anchor is None:
+        anchor = first
+    elif first < anchor - 1e-6:
+        bar_sec = slots_per_measure / slots_per_sec
+        anchor -= bar_sec * math.ceil((anchor - first) / bar_sec)
     items, total = [], 0
     for p in placed:
         s = max(0, int(round((p.onset - anchor) * slots_per_sec)))
@@ -173,12 +185,17 @@ def write_tab_pdf(placed: Sequence[PlacedNote],
                   page_size: str = "A4",
                   landscape: bool = True,
                   tuning: Optional[Sequence[int]] = None,
-                  subtitle: str = "") -> str:
+                  subtitle: str = "",
+                  anchor: Optional[float] = None) -> str:
     """Render `placed` as a printable guitar-tablature PDF.
 
     ``tuning`` (six MIDI pitches, string 1 first) only changes the printed
     string labels -- the frets themselves come from the notes. Pass it when the
     tab is not in standard, or the PDF will label a DADGAD tab as EADGBE.
+
+    ``anchor`` is the timeline position of measure 1's first beat (the first
+    detected downbeat); None keeps the old first-note behaviour. See
+    :func:`_grid`.
     """
     pw, ph = A4 if page_size.upper() == "A4" else LETTER
     if landscape:
@@ -214,7 +231,7 @@ def write_tab_pdf(placed: Sequence[PlacedNote],
 
     labels = tuning_labels(tuning)
 
-    items, total = _grid(placed, tempo, slots_per_measure)
+    items, total = _grid(placed, tempo, slots_per_measure, anchor=anchor)
     n_measures = total // slots_per_measure if placed else 0
 
     cells: dict = {}
