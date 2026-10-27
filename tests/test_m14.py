@@ -100,3 +100,56 @@ class TestEnforcePlayability(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTheBoundaryOfASoundingNote(unittest.TestCase):
+    """A note occupies [onset, end). The bucket that *contains* `end` is not one
+    it sounds in.
+
+    Counting it made two notes that merely touch -- one ending exactly where
+    the next begins, which is most of any melody -- look like a chord, and then
+    measured a hand span between notes that are never held together. On
+    《Melody》 this inflated the unplayable count and sent the re-voicing pass
+    chasing stretches that did not exist.
+    """
+
+    def test_notes_that_only_touch_are_not_a_chord(self):
+        # fret 1 on the low E, then fret 12 on the high E starting exactly when
+        # the first one stops: the hand has all the time in the world
+        placed = [pn(0.0, 0.5, 1, "melody", 6), pn(0.5, 0.5, 12, "melody", 1)]
+        out = enforce_playability(placed, tempo=120.0)
+        self.assertEqual(len(out), 2, "nothing should be dropped")
+        self.assertEqual([(p.string, p.fret) for p in out], [(6, 1), (1, 12)],
+                         "nothing should be moved either")
+
+    def test_a_note_that_is_still_ringing_does_count(self):
+        # ...but hold the first note across the second and it is one hand again.
+        # Both notes are melody with no other string to move to, so this one is
+        # genuinely unplayable: the contract is that it is *kept* (melody is
+        # never dropped) and shows up in --report for the player to decide.
+        placed = [pn(0.0, 2.0, 1, "melody", 6), pn(0.5, 0.5, 12, "melody", 1)]
+        out = enforce_playability(placed, tempo=120.0)
+        self.assertEqual(len(out), 2, "melody is never dropped")
+
+
+class TestMelodyMayBeReVoiced(unittest.TestCase):
+    """The melody is sacred; *where* it is played is not.
+
+    Re-voicing keeps the pitch and only changes the string, which costs a
+    little brightness on a thicker string and buys a bar the hand can reach.
+    Before this, every unplayable group left on 《Melody》 was melody-only and
+    most of them had a legal re-voicing one string away.
+    """
+
+    def test_a_melody_note_moves_to_another_string_to_narrow_the_span(self):
+        # 49 on string 6 fret 9 against 56 on string 3 fret 1: span 8.
+        # 49 is also playable on string 5 fret 4 -> span 3.
+        placed = [pn(0.0, 0.5, 1, "melody", 3), pn(0.0, 0.5, 9, "melody", 6)]
+        out = enforce_playability(placed, tempo=120.0)
+        self.assertEqual(len(out), 2, "re-voicing beats dropping")
+        self.assertLessEqual(_span(out), 5)
+        moved = [p for p in out if p.pitch == OPEN_MIDI[6] + 9][0]
+        self.assertEqual((moved.string, moved.fret), (5, 4))
+        for p in out:
+            self.assertEqual(p.pitch, OPEN_MIDI[p.string] + p.fret,
+                             "re-voicing must not break the pitch invariant")

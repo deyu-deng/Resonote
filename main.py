@@ -176,6 +176,11 @@ def main():
                     help="only use backends whose *weights* may be used in work you "
                          "sell (Apache-2.0 / MIT), i.e. skip MuScriptor's CC BY-NC "
                          "checkpoints; same as RESONOTE_COMMERCIAL=1")
+    ap.add_argument("--report", default=None, metavar="FILE",
+                    help="write a Markdown checklist of the places worth a second "
+                         "look before printing: bars the left hand cannot cover, "
+                         "more than four attacks at once, high positions, and every "
+                         "inferred technique mark")
     ap.add_argument("--title", default=None,
                     help="score title printed on the page; defaults to the input file's name")
     ap.add_argument("--dump-intermediate", default=None, metavar="DIR",
@@ -329,6 +334,21 @@ def main():
 
     if args.html:
         print(f"\nWrote preview {args.html}")
+
+    if args.report:
+        from report import build_report
+        from transcribe import commercial_only
+        text = build_report(
+            res.placed, tempo=res.tempo,
+            title=args.title or os.path.splitext(
+                os.path.basename(args.out))[0],
+            notes={
+                "转写后端": (f"{args.amt}（商用模式：只用了许可允许商用的权重）"
+                             if commercial_only() else args.amt),
+            })
+        with open(args.report, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"\nWrote checklist {args.report}")
 
     if args.pdf:
         # A real engraver wins when one is installed: it reads the MusicXML we

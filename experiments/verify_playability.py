@@ -39,13 +39,16 @@ print('同一时刻音数分布:', dict(sorted(Counter(counts).items())))
 print('最大同时音数:', max(counts))
 
 # 品位跨度(可弹性: 人手 4-5 品)
+# 空弦不占手指,所以不约束手位: 空弦 E 底下弹 6、7 品是很普通的指弹手型,
+# 不是八度跨距。之前把 f=0 也算进 max-min,把 12 个真正弹不出的地方报成了 44 个
+# —— 校验器自己虚报了 3.7 倍,而 README 里的"超 5 品 8%"就是它算出来的。
 spans = []
 for v in buckets.values():
-    if len(v) >= 2:
-        f = [p.fret for p in v]
+    f = [p.fret for p in v if p.fret > 0]
+    if len(f) >= 2:
         spans.append(max(f) - min(f))
 if spans:
-    print('同时按弦品位跨度: 平均 %.1f, 最大 %d, 超5品的拍占比 %.0f%%'
+    print('同时按弦品位跨度(不含空弦): 平均 %.1f, 最大 %d, 超5品的拍占比 %.0f%%'
           % (sum(spans) / len(spans), max(spans),
              100 * sum(1 for x in spans if x > 5) / len(spans)))
 

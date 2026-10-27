@@ -5,7 +5,7 @@
 - **输入**：mp3/wav 音频、MIDI、Guitar Pro 3/4/5（.gp3/.gp4/.gp5/.gtp）、ASCII 文本谱（.txt/.tab）
 - **输出**：`.gp5`（编辑）、`.musicxml`（标准交换）、MIDI、WAV 试听、HTML 预览、PDF（出版级）
 - **核心思路**：好谱子是**减法**——分离出主旋律 + 低音支撑 + 少量和声点缀，而不是复刻整曲音频
-- 测试：**308 个**（`pytest tests/`）——Windows 端实测全绿
+- 测试：**319 个**（`pytest tests/`）——Windows 端实测全绿
 - **eval**：`experiments/eval_guitarset.py` 拿 GuitarSet（CC BY 4.0，真实木吉他 + 每音的弦/品标注）打真实分，基线见 `experiments/guitarset_baseline.json`
 
 ---
@@ -107,6 +107,7 @@ $PY web_server.py --port 8000
 | `.pdf` | 打印对照（**出版级**） | **MuseScore Studio 无头排版**；没装则降级自写 `tab_pdf`（会打印用的是哪个） |
 | `.mid` / `.wav` | 试听 | pretty_midi / **MuseScore 渲染（真吉他音色）**；都没装则降级 Karplus-Strong |
 | `.html` | 浏览器预览（alphaTab 渲染 + 试听） | 自写 |
+| `.md` 报告 | 打印前该看哪儿：左手按不出的地方、高把位、逐条技法核对 | `report.py` |
 
 调弦全链路保留：DADGAD、Drop D 等非标准调弦从输入贯穿到 GP5/MusicXML/PDF。
 
@@ -139,6 +140,24 @@ $PY web_server.py --port 8000
 
 两个坑（都已踩过）：① 指法必须在**所有位置调整之后**重算——`enforce_playability` 和 `_resolve_string_collisions` 都会换弦，用旧弦上的指法就是印在纸上的错指令；② 延长音（tie）不重复印指法，否则一个音拖四拍会印四遍。
 
+### 出谱报告（`--report`）
+
+其它产物回答"这谱子听起来是什么"，报告回答"**我弹的时候会卡在哪**"。对一份要自己弹的谱子，后一个问题更实际：
+
+```bash
+$PY main.py song.mp3 -o song.gp5 --report song.md
+```
+
+报告里三样东西：
+
+1. **左手按不过来的地方**——同时发声的音跨 6 品以上的每一处，带时间、小节、跨距和具体音。系统已经试过换弦、试过减掉装饰音，剩下的**不自动删音**：删哪个是音乐决定，交给你。
+2. **高把位**（≥12 品）和**同时拨弦超过 4 个**的地方。
+3. **逐条技法标记**——每一个都是推断的，标错了直接删。
+
+它刻意不给"评分"。评分是编出来的，能说准的是"这一处手够不着"，那就只说这个。
+
+---
+
 ### 要拿产出去卖，先看这两条
 
 这条和"发布软件"是两件不同的事：**不发布软件、只卖生成的谱子，仍然是一次商业使用**，而它撞上两道墙——一道我们能解，一道解不了。
@@ -154,9 +173,9 @@ $PY main.py song.mp3 --commercial -o song.gp5   # = RESONOTE_COMMERCIAL=1
 | | MuScriptor（禁商用） | Basic-Pitch（Apache-2.0） |
 |---|---|---|
 | 全曲耗时 | 8-10 分钟 | **50 秒** |
-| 音数 | 1992 | 1570 |
-| 跨度均值 | 2.7 | 3.5 |
-| 超 5 品占比 | **8%** | **18%** |
+| 音数 | 1997 | 1570 |
+| 跨度均值 | 2.1 | 2.8 |
+| 超 5 品占比 | **2%** | **10%** |
 | 最大同时音 | 4 | 5 |
 | GuitarSet overall F1 | 0.722 | 0.640 |
 
@@ -170,7 +189,7 @@ $PY main.py song.mp3 --commercial -o song.gp5   # = RESONOTE_COMMERCIAL=1
 2. **拿授权**：单曲或打包找出版社/音著协。适合验证过需求之后再做量。
 3. **卖服务不卖谱**：客户提供他们自己有权使用的音频（自己弹的、已授权的），你交付定制扒谱。风险性质不同，但仍然不是免责。
 
-**最后一句商业现实**：免费谱满地都是，付费的前提是"明显比免费的好"。以现在 18% 超 5 品、技法 6.2% 的水平，它是**一份很好的初稿**，不是成品。真正能卖的是"把三小时的活压到四十分钟"——你卖的是省下来的时间，价格锚点是人工扒谱，不是 9.9 元一份的谱。
+**最后一句商业现实**：免费谱满地都是，付费的前提是"明显比免费的好"。以现在 2% 超 5 品、技法 6.2% 的水平，它是**一份很好的初稿**，不是成品。真正能卖的是"把三小时的活压到四十分钟"——你卖的是省下来的时间，价格锚点是人工扒谱，不是 9.9 元一份的谱。
 
 ---
 
@@ -210,7 +229,7 @@ LLM edit: drop harmony = 1.06（为了突出主旋律，和声应点缀少而精
 
 ```bash
 # 1. 全量测试
-$PY -m pytest tests/ -q                         # 308 个
+$PY -m pytest tests/ -q                         # 319 个
 
 # 2. 可弹性核验（同时音数 / 品位跨度——人手只有 4-5 品）
 $PY experiments/verify_playability.py [产物.gp5]   # 默认取 runs/ 下最新
@@ -265,12 +284,18 @@ $PY experiments/eval_guitarset.py 00_BN1-129-Eb_solo --json out.json
 品位跨度平均 **3.8**、超 5 品占比 19%、0 空拍、0 同弦冲突；GP5 与 MusicXML 两条
 通路读出的攻击数一致（1160）。
 
-**M21 之后的《Melody》（MuScriptor，`--no-separate`）**：1992 音 / 123 小节、
-同时最多 4 音、品位跨度平均 **2.7**、超 5 品 **8%**、12 品以上 0.3%、GP5 回读与
-alphaTab 两个 reader 给出一致数字。跨度是这一轮最大的改善（3.8→2.7、19%→8%）。
-残余的超 5 品（544 个时刻里 12 个）全是同一类：**一串"卷奏"音簇叠在一个还在响的长音上**，
-例如 141.35s 处 3 弦 1 品 / 4 弦 4 品 / 5 弦 2 品同时占着，A3 只能落到 6 弦 17 品。
-这需要上游（L5 或长音换弦）解决，见 §6.14 与 P6。
+**M21 之后的《Melody》（MuScriptor，`--no-separate`）**：1997 音 / 123 小节、
+同时最多 4 音、品位跨度平均 **2.1**、超 5 品 **2%**、12 品以上 0.3%、GP5 回读与
+alphaTab 两个 reader 给出一致数字。
+
+这里有个必须先纠正的事：**之前的"超 5 品 8%"是校验器自己算错的。** 它把空弦
+（f=0）也算进 `max-min`，而空弦不占手指——空弦 E 底下弹 6、7 品是普通指弹手型，
+不是八度跨距。改成只算按弦音之后，同一个文件从 8% 变成 **2%**，虚报了 3.7 倍。
+`enforce_playability` 内部一直是排除空弦的，错的只是外面这个报告工具。
+
+残余的 12 处（占 1.4%）是真按不出来，全是同一类：**一串"卷奏"音簇叠在一个还在响的长音上**，
+例如 2:21.6 处 3 弦 1 品 / 4 弦 4 品 / 5 弦 2 品同时占着，A3 只能落到 6 弦 17 品。
+这些不自动删音——删哪个是音乐决定——而是列进 `--report` 让人自己改。
 
 ---
 
@@ -314,8 +339,9 @@ gp_export.py      L8 GP5 导出（含技法 NoteEffect）
 musicxml_export.py L8 MusicXML 导出（含 <technical> 技法；多声部 <backup>）
 midi_export.py    L8 MIDI/WAV（MuseScore → FluidSynth → Karplus-Strong 三级降级）
 engraving.py      L8 调用 MuseScore 无头排版（出版级 PDF/SVG）
-tab_pdf.py        L8 简易 PDF（没装排版器时的兜底）
+tab_pdf.py        L8 简易 PDF（没装排版器时的兜底；技法写成 7h9 / 7/9）
 preview.py        ASCII/HTML 预览
+report.py         出谱报告：按不出的地方 / 高把位 / 技法逐条（--report）
 importers.py      GP3/4/5 + ASCII 文本谱导入
 models.py         Note / PlacedNote / Technique / STANDARD_TUNING / tuning_labels
 web_server.py     Web 后端

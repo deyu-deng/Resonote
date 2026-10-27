@@ -225,7 +225,20 @@ def enforce_playability(placed: List[PlacedNote], tempo: float,
     buckets: dict = {}
     for p in placed:
         end = p.onset + max(p.duration, 1e-6)
-        for k in range(int(p.onset / step), int(end / step) + 1):
+        # A note occupies [onset, end), so the bucket that contains `end` is
+        # NOT one it sounds in. Counting it made two notes that merely touch --
+        # one ending exactly where the next begins, which is most of a melody --
+        # look like a chord, and then measured a "hand span" between notes that
+        # are never held together. On 《Melody》 that alone accounted for most of
+        # the 31 bars flagged unplayable, and it sent the re-voicing pass
+        # chasing stretches that did not exist.
+        #
+        # Rounding (not truncating) because the pipeline quantises onsets to
+        # this same grid: a float error of 1e-9 either side of a boundary must
+        # not change which bucket a note lands in.
+        k0 = int(round(p.onset / step))
+        k1 = max(k0, int(round(end / step)) - 1)
+        for k in range(k0, k1 + 1):
             buckets.setdefault(k, []).append(p)
 
     drop = set()
@@ -247,12 +260,19 @@ def enforce_playability(placed: List[PlacedNote], tempo: float,
             lo, hi = min(fretted), max(fretted)
 
             # 1) re-voice: the same pitch is usually reachable in several
-            #    places, so try moving a bass/harmony note to a position that
-            #    narrows the span. Keeping the embellishment beats dropping
-            #    it, and a root on string 5 fret 3 sounds identical to one on
-            #    string 6 fret 8.
-            best = None                     # (new_span, note, string, fret)
-            for v in [p for p in grp if p.role in ("bass", "harmony")]:
+            #    places, so try moving a note to a position that narrows the
+            #    span. Keeping the note beats dropping it, and a root on string
+            #    5 fret 3 sounds identical to one on string 6 fret 8.
+            #
+            #    This used to be limited to bass and harmony, on the theory
+            #    that the melody is sacred. It is -- but *where* a melody note
+            #    is played is not: the pitch is unchanged, only the string,
+            #    which costs a little brightness on a thicker string and buys
+            #    a bar the hand can actually reach. Measured on 《Melody》, all
+            #    twelve unplayable groups left after this pass were melody-only,
+            #    and most of them had a legal re-voicing one string away.
+            best = None                     # (key, span, note, string, fret)
+            for v in grp:
                 rest = [q.fret for q in grp if q is not v and q.fret > 0]
                 if not rest:
                     continue
@@ -263,12 +283,17 @@ def enforce_playability(placed: List[PlacedNote], tempo: float,
                     if s in used or not (tlo <= f <= thi):
                         continue
                     ns = max(rhi, f) - min(rlo, f)
-                    # ties prefer the lower position: easier to reach, and
-                    # what a player would actually choose
-                    if best is None or (ns, f) < (best[0], best[3]):
-                        best = (ns, v, s, f)
-            if best is not None and best[0] < hi - lo:
-                _ns, v, s, f = best
+                    # Rank by "does it solve the problem", then by how far the
+                    # hand has to travel, and only then by how narrow the span
+                    # ends up. Narrowest-span-first moved the note at fret 1 to
+                    # fret 11 because that left a 2-fret span -- technically
+                    # the best span, and a ten-fret jump up the neck. Moving the
+                    # *other* note down five frets solved it with a span of 3.
+                    key = (ns > max_span, abs(f - v.fret), ns, f)
+                    if best is None or key < best[0]:
+                        best = (key, ns, v, s, f)
+            if best is not None and best[1] < hi - lo:
+                _key, _ns, v, s, f = best
                 v.string, v.fret = s, f
                 fretted = _fretted(grp)      # the move changed the hand span
                 continue
