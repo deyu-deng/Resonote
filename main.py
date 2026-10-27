@@ -150,7 +150,10 @@ def main():
 
     ap = argparse.ArgumentParser(
         description="Resonote: turn a melody into a fingerstyle guitar .gp5 tab")
-    ap.add_argument("input", nargs="?", help="audio (.mp3/.wav) or MIDI (.mid/.midi)")
+    ap.add_argument("input", nargs="?", help="audio (.mp3/.wav/.flac/...), MIDI (.mid/.midi), "
+                         "Guitar Pro (.gp3/.gp4/.gp5/.gtp) or a text tab "
+                         "(.txt/.tab). A tab is imported as-is (its string/fret "
+                         "choices kept); audio is transcribed and arranged")
     ap.add_argument("-o", "--out", default="out.gp5", help="output .gp5 path")
     ap.add_argument("-t", "--tempo", type=int, default=None,
                     help="BPM. Audio path: the tempo is detected, this is "
@@ -158,13 +161,15 @@ def main():
                          "(a text tab has none, so it defaults to 120)")
     ap.add_argument("--html", default=None, help="also write a standalone HTML preview")
     ap.add_argument("--pdf", default=None,
-                    help="also write a printable tablature PDF (vector, no deps)")
+                    help="also write a printable tablature PDF (engraved by MuseScore "
+                         "when it is installed, otherwise by the built-in writer)")
     ap.add_argument("--midi", default=None, help="also write an audible preview .mid (pretty_midi)")
     ap.add_argument("--musicxml", default=None,
                     help="also write MusicXML (standard interchange: opens in "
                          "MuseScore / Finale / Guitar Pro 7 for publication-grade "
                          "rendering and editing)")
-    ap.add_argument("--wav", default=None, help="also write an audible preview .wav (Karplus-Strong synth)")
+    ap.add_argument("--wav", default=None, help="also write an audible preview .wav (MuseScore's guitar sound "
+                         "when available, otherwise a Karplus-Strong synth)")
     ap.add_argument("--demo", action="store_true",
                     help="ignore input, use the built-in sample melody")
     ap.add_argument("--no-separate", action="store_true",
@@ -176,6 +181,12 @@ def main():
                     help="only use backends whose *weights* may be used in work you "
                          "sell (Apache-2.0 / MIT), i.e. skip MuScriptor's CC BY-NC "
                          "checkpoints; same as RESONOTE_COMMERCIAL=1")
+    ap.add_argument("--notes-cache", default=None, metavar="FILE",
+                    help="cache the transcription (L3) in FILE and reuse it next "
+                         "time. L3 is 2.35x realtime, so this is what makes "
+                         "trying another --style / --instruction cheap; the "
+                         "cache is ignored (and rebuilt) if the audio or the "
+                         "backend changed")
     ap.add_argument("--report", default=None, metavar="FILE",
                     help="write a Markdown checklist of the places worth a second "
                          "look before printing: bars the left hand cannot cover, "
@@ -264,6 +275,10 @@ def main():
                  "--instruction)"))
 
     # --- run: import an existing tab, or the full audio pipeline (L1 -> L8) ---
+    # The clock matters here: transcription is minutes of silence on a full
+    # song, and a command that says nothing for ten minutes reads as hung.
+    from progress import StageProgress
+    progress = StageProgress()
     if args.input and is_tab_file(args.input):
         # pdf_path deliberately NOT passed: main() engraves the PDF for both
         # paths from one place, so an imported tab gets the same publication
@@ -277,6 +292,7 @@ def main():
             musicxml_path=args.musicxml,
             tempo=args.tempo,
             title=args.title,
+            progress=progress,
         )
     else:
         res = run(
@@ -296,7 +312,16 @@ def main():
             musicxml_path=args.musicxml,
             judgment_file=args.judgment,
             title=args.title,
+            progress=progress,
+            notes_cache=args.notes_cache,
+            # Only render the audible previews when they were asked for. They
+            # are not free: the WAV one spawns MuseScore, which on a full song
+            # costs longer than everything after the transcription. A run that
+            # only wants the .gp5 should not pay for audio it never sees.
+            emit_wav=bool(args.wav),
+            emit_midi=bool(args.midi),
         )
+    progress.done()
 
     # --- friendly console output ---
     print("[analysis]\n" + res.summary)

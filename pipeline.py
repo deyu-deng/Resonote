@@ -31,6 +31,84 @@ from midi_export import placed_to_midi, placed_to_wav, render_preview
 from preview import ascii_tab, html_preview_string
 
 
+# --------------------------------------------------------------------------- #
+#  Transcription cache                                                         #
+# --------------------------------------------------------------------------- #
+# L3 is the expensive stage: 2.35x realtime on CPU, so a four-minute song costs
+# ten minutes every time it runs. Almost every *other* thing a user changes --
+# style, instruction, density, fingering, export format -- sits downstream of
+# it. Caching the notes turns "try a different arrangement" from a coffee break
+# into a keystroke.
+#
+# The cache is deliberately dumb: it stores what L3 produced and refuses to
+# guess whether that is still right. A stale cache is worse than no cache, so
+# the source file's size and mtime travel with it and a mismatch is reported
+# rather than silently honoured.
+NOTES_CACHE_VERSION = 1
+
+
+def _notes_to_json(notes: Sequence[Note]) -> list:
+    return [{"pitch": n.pitch, "onset": n.onset, "duration": n.duration,
+             "velocity": n.velocity, "instrument": n.instrument}
+            for n in notes]
+
+
+def save_notes_cache(path: str, notes: Sequence[Note], source: str,
+                     amt: str) -> None:
+    import json
+    payload = {
+        "version": NOTES_CACHE_VERSION,
+        "source": os.path.basename(source or ""),
+        "source_size": os.path.getsize(source) if source and os.path.exists(source) else None,
+        "source_mtime": os.path.getmtime(source) if source and os.path.exists(source) else None,
+        "amt": amt,
+        "count": len(notes),
+        "notes": _notes_to_json(notes),
+    }
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(payload, f)
+    return payload
+
+
+def load_notes_cache(path: str, source: str, amt: str) -> Optional[List[Note]]:
+    """Return cached notes, or None when the cache cannot be trusted.
+
+    Never raises: a corrupt or outdated cache should cost the user a warning
+    and a re-transcription, not the run.
+    """
+    import json
+    try:
+        with open(path, encoding="utf-8") as f:
+            payload = json.load(f)
+    except Exception:
+        return None
+    if payload.get("version") != NOTES_CACHE_VERSION:
+        return None
+    if source and payload.get("source") and payload["source"] != os.path.basename(source):
+        print(f"[cache] {path} was written for {payload['source']!r}, "
+              f"not {os.path.basename(source)!r}; transcribing again")
+        return None
+    if source and payload.get("source_mtime"):
+        try:
+            if abs(payload["source_mtime"] - os.path.getmtime(source)) > 1.0:
+                print(f"[cache] {path} is older than the audio; transcribing again")
+                return None
+        except OSError:
+            return None
+    if payload.get("amt") not in (None, "", "auto") and amt not in ("auto", payload["amt"]):
+        print(f"[cache] {path} was transcribed with {payload['amt']}, "
+              f"you asked for {amt}; transcribing again")
+        return None
+    try:
+        return [Note(pitch=int(n["pitch"]), onset=float(n["onset"]),
+                     duration=float(n["duration"]),
+                     velocity=int(n.get("velocity", 100)),
+                     instrument=str(n.get("instrument", "")))
+                for n in payload["notes"]]
+    except Exception:
+        return None
+
+
 def is_midi(path: str) -> bool:
     return path.lower().endswith((".mid", ".midi"))
 
@@ -122,12 +200,22 @@ def run(input_path: Optional[str] = None, *,
         judgment_file: Optional[str] = None,
         title: Optional[str] = None,
         emit_midi: bool = True,
-        emit_wav: bool = True) -> PipelineResult:
+        emit_wav: bool = True,
+        progress=None,
+        notes_cache: Optional[str] = None) -> PipelineResult:
     """Run the full pipeline and return a :class:`PipelineResult`.
 
     Either ``demo=True`` or ``input_path`` must be supplied. When a ``*_path``
     argument is given the corresponding artifact is also written to disk.
+
+    ``progress`` is called with a short stage name as each stage starts
+    (``progress.StageProgress`` prints it with a running clock). Transcription
+    takes minutes, and a silent command is indistinguishable from a hung one.
     """
+    def say(stage: str) -> None:
+        if progress is not None:
+            progress(stage)
+
     audio, audio_sr = None, None
     if demo:
         from tests.make_sample import sample_notes
@@ -138,15 +226,28 @@ def run(input_path: Optional[str] = None, *,
         notes = get_backend("midi").transcribe(input_path)
     else:
         # Audio path: L2 (separate) -> L3 (transcribe)
-        notes = transcribe_audio(
-            input_path,
-            use_separation=not no_separate,
-            amt=amt,
-        )
+        cached = None
+        if notes_cache and os.path.exists(notes_cache):
+            cached = load_notes_cache(notes_cache, input_path, amt)
+        if cached is not None:
+            say("using cached notes")
+            print(f"[cache] reusing {len(cached)} notes from {notes_cache}")
+            notes = cached
+        else:
+            say("transcribing")
+            notes = transcribe_audio(
+                input_path,
+                use_separation=not no_separate,
+                amt=amt,
+            )
+            if notes_cache:
+                save_notes_cache(notes_cache, notes, input_path, amt)
+                print(f"[cache] wrote {len(notes)} notes to {notes_cache}")
         # the mixdown, for a beat grid that is independent of the transcription
         audio, audio_sr = _load_for_beats(input_path)
 
     # L4 — music-theory analysis (feeds the L5 arrangement engine)
+    say("analysing")
     analysis = analyze(notes, audio=audio, sr=audio_sr)
 
     # the detected tempo wins unless the caller explicitly overrides it
@@ -156,6 +257,7 @@ def run(input_path: Optional[str] = None, *,
     qnotes = quantize_notes(notes, analysis, subdivision=2)
 
     # L5/L6 — arrange + finger (role assignment, voicing, fingering)
+    say("arranging")
     placed = arrange(qnotes, analysis=analysis,
                      instructions=instruction, style=style, llm=llm,
                      edits_file=judgment_file or "")
@@ -180,6 +282,7 @@ def run(input_path: Optional[str] = None, *,
                          if input_path else "Resonote")
 
     # --- exports (in-memory always; to disk when a path is given) ---
+    say("writing")
     if gp5_path:
         to_gp5(placed, gp5_path, tempo=eff_tempo, anchor=anchor,
                title=score_title)
@@ -255,7 +358,8 @@ def run_import(tab_path: str, *,
                emit_wav: bool = True,
                tempo: Optional[float] = None,
                track_index: int = 0,
-               title: Optional[str] = None) -> PipelineResult:
+               title: Optional[str] = None,
+               progress=None) -> PipelineResult:
     """Import an existing tab file and re-export it -- no re-arrangement.
 
     A tab somebody already made is ground truth: we keep the ``string`` /
@@ -267,12 +371,16 @@ def run_import(tab_path: str, *,
     """
     from importers import load_tab
 
+    if progress is not None:
+        progress("reading tab")
     score = load_tab(tab_path, tempo=tempo, track_index=track_index)
     placed = score.placed
     if not placed:
         raise ValueError(f"{tab_path}: no notes could be imported")
 
     title = title or score.title or score.track_name or "Resonote"
+    if progress is not None:
+        progress("writing")
     gp5_bytes = b""
     if gp5_path:
         to_gp5(placed, gp5_path, tempo=score.tempo, title=title,

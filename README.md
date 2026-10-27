@@ -5,7 +5,7 @@
 - **输入**：mp3/wav 音频、MIDI、Guitar Pro 3/4/5（.gp3/.gp4/.gp5/.gtp）、ASCII 文本谱（.txt/.tab）
 - **输出**：`.gp5`（编辑）、`.musicxml`（标准交换）、MIDI、WAV 试听、HTML 预览、PDF（出版级）
 - **核心思路**：好谱子是**减法**——分离出主旋律 + 低音支撑 + 少量和声点缀，而不是复刻整曲音频
-- 测试：**319 个**（`pytest tests/`）——Windows 端实测全绿
+- 测试：**333 个**（`pytest tests/`）——Windows 端实测全绿
 - **eval**：`experiments/eval_guitarset.py` 拿 GuitarSet（CC BY 4.0，真实木吉他 + 每音的弦/品标注）打真实分，基线见 `experiments/guitarset_baseline.json`
 
 ---
@@ -24,7 +24,25 @@ uv pip install --python .venv -r requirements.txt   # 或 .venv 里的 pip insta
 
 # 最小冒烟：内置样例旋律，不依赖音频模型
 .venv/bin/python main.py --demo -o out.gp5 --html out.html
+
+# 真歌：第一次慢（转写 2.35× 实时），之后把转写缓存下来，改编配就是几秒
+.venv/bin/python main.py song.mp3 -o song.gp5 --pdf song.pdf \
+    --report song.md --notes-cache song.notes.json
+.venv/bin/python main.py song.mp3 -o simpler.gp5 --instruction "简单一点" \
+    --notes-cache song.notes.json      # 这次不重新转写
 ```
+
+跑起来会打印阶段和计时（终端里原地刷新，管道里一行一个事件）：
+
+```
+  transcribing 3:41  ✓
+  analysing 0:02  ✓
+  arranging 0:01  ✓
+  writing 0:04  ✓
+  done in 3:48
+```
+
+没有这一行字的时候，一首歌十分钟不吭声，用户会以为卡死然后 Ctrl-C。
 
 ### 双机开发（mac + Windows 同一份 checkout）
 
@@ -229,7 +247,7 @@ LLM edit: drop harmony = 1.06（为了突出主旋律，和声应点缀少而精
 
 ```bash
 # 1. 全量测试
-$PY -m pytest tests/ -q                         # 319 个
+$PY -m pytest tests/ -q                         # 333 个
 
 # 2. 可弹性核验（同时音数 / 品位跨度——人手只有 4-5 品）
 $PY experiments/verify_playability.py [产物.gp5]   # 默认取 runs/ 下最新
