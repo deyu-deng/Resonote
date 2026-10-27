@@ -172,6 +172,10 @@ def main():
     ap.add_argument("--amt", choices=["auto", "basic-pitch", "muscriptor", "yourmt3"],
                     default="auto",
                     help="audio transcription backend (L3)")
+    ap.add_argument("--commercial", action="store_true",
+                    help="only use backends whose *weights* may be used in work you "
+                         "sell (Apache-2.0 / MIT), i.e. skip MuScriptor's CC BY-NC "
+                         "checkpoints; same as RESONOTE_COMMERCIAL=1")
     ap.add_argument("--title", default=None,
                     help="score title printed on the page; defaults to the input file's name")
     ap.add_argument("--dump-intermediate", default=None, metavar="DIR",
@@ -202,6 +206,15 @@ def main():
                     help="write the exact prompt the L5 judgment layer would send, so it "
                          "can be answered out of band and fed back with --judgment")
     args = ap.parse_args()
+
+    # A flag rather than an environment variable because the decision it
+    # records is about the *output*, not the machine: the same laptop produces
+    # tabs for practice (any weights) and tabs for sale (permissive weights
+    # only), and whoever runs the second must be able to see that they did.
+    if args.commercial:
+        os.environ["RESONOTE_COMMERCIAL"] = "1"
+        print("[licence] commercial mode: backends whose weights are "
+              "non-commercial (MuScriptor, CC BY-NC) will be skipped")
 
     # --- figure out the input mode (for friendly console output) ---
     if args.demo:

@@ -184,6 +184,27 @@ def test_a_build_for_sale_refuses_noncommercial_weights(monkeypatch):
     monkeypatch.delenv("RESONOTE_COMMERCIAL")
     if muscriptor_available():
         assert isinstance(get_amt_backend("auto"), MuScriptorBackend)
+
+
+def test_the_cli_flag_turns_licence_mode_on(monkeypatch, capsys, tmp_path):
+    """``--commercial`` is a flag, not an env var, on purpose: the same machine
+    makes tabs for practice and tabs for sale, and whoever runs the second has
+    to be able to see that they did."""
+    import os
+    import sys
+    from main import main
+
+    monkeypatch.delenv("RESONOTE_COMMERCIAL", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "resonote", "--demo", "--commercial", "-o", str(tmp_path / "x.gp5")])
+    try:
+        main()
+        assert os.environ.get("RESONOTE_COMMERCIAL") == "1"
+    finally:
+        # main() sets a process-wide variable; leaving it set would make every
+        # later test that asks for "auto" quietly get the wrong backend.
+        monkeypatch.delenv("RESONOTE_COMMERCIAL", raising=False)
+    assert "commercial mode" in capsys.readouterr().out
     print("OK: AMT backend factory")
 
 
