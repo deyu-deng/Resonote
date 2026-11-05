@@ -240,16 +240,46 @@ def _emit_beat(voice, sounding, attacks, plen: int) -> None:
     voice.beats.append(beat)
 
 
+def _transliterate_cjk(text: str) -> "str | None":
+    """Render CJK characters as pinyin so a title stays human-readable inside
+    the cp1252-only GP5 format; Latin letters and punctuation pass through
+    unchanged. Returns None when pypinyin is unavailable, so the caller can fall
+    back to simply dropping the unencodable characters.
+
+    Per-character handling keeps a word like "Melody" intact while turning
+    "陶喆" into "Tao Zhe"; the trailing space after each syllable is collapsed
+    and any space that landed in front of punctuation is removed afterwards.
+    """
+    try:
+        from pypinyin import pinyin, Style
+    except Exception:
+        return None
+    import re
+    out = []
+    for ch in text:
+        if "\u4e00" <= ch <= "\u9fff":
+            syl = pinyin(ch, style=Style.NORMAL, heteronym=False)
+            s = syl[0][0] if syl and syl[0] and syl[0][0] else ch
+            out.append(s.capitalize())
+            out.append(" ")
+        else:
+            out.append(ch)
+    raw = "".join(out)
+    raw = re.sub(r"\s+", " ", raw)
+    raw = re.sub(r"\s([,.;:!?)\]])", r"\1", raw)
+    return raw.strip()
+
+
 def _gp5_text(text: str) -> str:
     """GP5 stores strings in code page 1252 (Windows Latin-1), so a title with
     anything outside it -- Chinese song names being the obvious case -- cannot
     be written at all: pyguitarpro raises UnicodeEncodeError from deep inside
-    the write. Keep the part the format can hold rather than losing the score;
-    MusicXML/PDF carry the real title, since those are UTF-8.
+    the write.
 
-    Unencodable characters are dropped, not replaced with "?": "Melody — ??"
-    is what a substitution prints onto the page, and it looks like a bug even
-    when nothing failed.
+    Rather than drop the unencodable characters (which leaves "Melody ()" where
+    the artist's name used to be and looks like a bug), CJK is transliterated to
+    pinyin: "Melody (陶喆)" becomes "Melody (Tao Zhe)", still meaningful in
+    Guitar Pro. MusicXML/PDF carry the real UTF-8 title regardless.
     """
     if not text:
         return "Resonote"
@@ -258,10 +288,18 @@ def _gp5_text(text: str) -> str:
         return text
     except UnicodeEncodeError:
         pass
+    tl = _transliterate_cjk(text)
+    if tl is not None and tl != text:
+        # The transliterated title may already be fully cp1252, or may still
+        # carry non-CJK unencodables (e.g. an em dash) that we then trim.
+        try:
+            tl.encode("cp1252")
+            return tl
+        except UnicodeEncodeError:
+            text = tl  # fall through to the cp1252-safe trim pass below
+    # Final cp1252-safe pass: keep only holdable characters and trim the
+    # dangling punctuation a dropped lead-in leaves behind.
     kept = "".join(c for c in text if _cp1252_ok(c))
-    # Dropped characters leave behind the punctuation that only ever introduced
-    # them. Trim both ends, not just the tail: the common "歌手 - 歌名" filename
-    # loses its lead-in and would otherwise print as "- Melody".
     kept = kept.strip().strip(" \t-–—:,/&(").strip()
     return kept or "Resonote"
 
@@ -291,12 +329,11 @@ def to_gp5(placed, out_path, tempo: float = 120, title: str = "Resonote",
     song = gp.Song()
     stored_title = _gp5_text(title)
     if stored_title != title:
-        # Say so out loud: a caller that passed --title "雨下一整晚" and gets a
-        # score headed "Resonote" has no way to tell a dropped argument from a
-        # broken writer.
-        print(f"  [note] .gp5 cannot hold the title {title!r} (GP5 text is "
-              f"cp1252); it says {stored_title!r}. MusicXML and PDF keep the "
-              f"real title.")
+        # Say so out loud: a caller should know the .gp5 heading is a
+        # transliteration, while MusicXML/PDF still carry the real UTF-8 title.
+        print(f"  [note] .gp5 title {title!r} was transliterated to "
+              f"{stored_title!r} (GP5 text is cp1252; Chinese -> pinyin). "
+              f"MusicXML and PDF keep the real title.")
     song.title = stored_title
     song.tempo = tempo
 

@@ -17,7 +17,7 @@ from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from models import PlacedNote
-from gp_export import to_gp5
+from gp_export import to_gp5, _gp5_text
 from importers import is_tab_file, load_gp
 
 _STANDARD = [64, 59, 55, 50, 45, 40]
@@ -103,6 +103,27 @@ class TestImportRoundTrip(unittest.TestCase):
                        if round(p.onset, 4) == onset]
             self.assertEqual(len(strings), len(set(strings)),
                              f"two notes on one string at {onset}")
+
+
+class TestGp5TitleTransliteration(unittest.TestCase):
+    """GP5 text is cp1252, so Chinese cannot be stored verbatim; it must be
+    transliterated to pinyin (which pypinyin provides) rather than dropped.
+    MusicXML/PDF keep the real UTF-8 title.
+    """
+    def test_cjk_title_becomes_pinyin(self):
+        self.assertEqual(_gp5_text("Melody (陶喆)"), "Melody (Tao Zhe)")
+
+    def test_mixed_artist_dash(self):
+        self.assertEqual(_gp5_text("周杰伦 - 晴天"), "Zhou Jie Lun - Qing Tian")
+
+    def test_pure_ascii_unchanged(self):
+        self.assertEqual(_gp5_text("Resonote"), "Resonote")
+
+    def test_cp1252_latin_unchanged(self):
+        self.assertEqual(_gp5_text("Café déjà"), "Café déjà")
+
+    def test_empty_falls_back(self):
+        self.assertEqual(_gp5_text(""), "Resonote")
 
 
 if __name__ == "__main__":
