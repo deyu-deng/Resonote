@@ -131,6 +131,16 @@ def _weighted_pc_hist(notes: Sequence[Note]) -> List[float]:
 # --------------------------------------------------------------------------- #
 # Rule-based chord estimation (works on Notes alone)
 # --------------------------------------------------------------------------- #
+# Rare qualities are statistically uncommon in tonal music. When the same
+# pitch-class set also admits a common major/minor/7th reading, the rare label
+# is almost always wrong (e.g. {C, Eb, E, F#, G#} is a C triad with chromatic
+# neighbours, not a Cdim/Caug). Penalise them so they only win when they
+# genuinely fit far better than any common chord -- this is what stops the
+# note-based engine from latching onto Cdim/Caug noise on sparse transcripts.
+_QUALITY_PRIOR: dict[str, float] = {"dim": -0.5, "aug": -0.5,
+                                    "m7b5": -0.5, "dim7": -0.5}
+
+
 def estimate_chord(pcs: set[int], bass_pc: Optional[int] = None,
                    allow_extensions: bool = True) -> Tuple[str, int, str, float]:
     """Pick the best chord label for a set of pitch classes.
@@ -168,7 +178,7 @@ def estimate_chord(pcs: set[int], bass_pc: Optional[int] = None,
                 continue
             extra = pcs - abs_set
             extra_frac = len(extra) / max(len(pcs), 1)
-            score = coverage - 0.7 * extra_frac
+            score = coverage - 0.7 * extra_frac + _QUALITY_PRIOR.get(quality, 0.0)
             if bass_pc is not None and bass_pc == root:
                 score += 0.25                          # bass note implies root
             if score > best_score:
