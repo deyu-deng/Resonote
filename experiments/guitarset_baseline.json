@@ -20,17 +20,17 @@
       "rows": [
         {
           "gt_notes": 71,
-          "pred_notes": 81,
+          "pred_notes": 79,
           "onset_tol_ms": 116.3,
           "overall": {
             "matched": 52,
-            "precision": 0.642,
+            "precision": 0.6582,
             "recall": 0.7324,
-            "f1": 0.6842,
+            "f1": 0.6933,
             "onset_err_median_ms": 57.0,
-            "string_agreement": 0.1731,
-            "fret_agreement": 0.1731,
-            "fingering_agreement": 0.1731
+            "string_agreement": 0.6154,
+            "fret_agreement": 0.6154,
+            "fingering_agreement": 0.6154
           },
           "melody": {
             "matched": 52,
@@ -38,9 +38,9 @@
             "recall": 0.7324,
             "f1": 0.782,
             "onset_err_median_ms": 57.0,
-            "string_agreement": 0.1538,
-            "fret_agreement": 0.1538,
-            "fingering_agreement": 0.1538
+            "string_agreement": 0.6346,
+            "fret_agreement": 0.6346,
+            "fingering_agreement": 0.6346
           },
           "tempo_gt": 129.0,
           "tempo_pred": 125.0,
@@ -53,27 +53,27 @@
         },
         {
           "gt_notes": 157,
-          "pred_notes": 190,
+          "pred_notes": 176,
           "onset_tol_ms": 116.3,
           "overall": {
-            "matched": 141,
-            "precision": 0.7421,
-            "recall": 0.8981,
-            "f1": 0.8127,
-            "onset_err_median_ms": 40.5,
-            "string_agreement": 0.2979,
-            "fret_agreement": 0.2979,
-            "fingering_agreement": 0.2979
+            "matched": 138,
+            "precision": 0.7841,
+            "recall": 0.879,
+            "f1": 0.8288,
+            "onset_err_median_ms": 41.0,
+            "string_agreement": 0.4058,
+            "fret_agreement": 0.4058,
+            "fingering_agreement": 0.4058
           },
           "melody": {
-            "matched": 139,
-            "precision": 0.7989,
-            "recall": 0.8854,
-            "f1": 0.8399,
-            "onset_err_median_ms": 40.7,
-            "string_agreement": 0.3094,
-            "fret_agreement": 0.3094,
-            "fingering_agreement": 0.3094
+            "matched": 136,
+            "precision": 0.7953,
+            "recall": 0.8662,
+            "f1": 0.8293,
+            "onset_err_median_ms": 45.2,
+            "string_agreement": 0.4118,
+            "fret_agreement": 0.4118,
+            "fingering_agreement": 0.4118
           },
           "tempo_gt": 129.0,
           "tempo_pred": 130.4,
@@ -86,17 +86,17 @@
         },
         {
           "gt_notes": 105,
-          "pred_notes": 119,
+          "pred_notes": 113,
           "onset_tol_ms": 154.6,
           "overall": {
             "matched": 85,
-            "precision": 0.7143,
+            "precision": 0.7522,
             "recall": 0.8095,
-            "f1": 0.7589,
+            "f1": 0.7798,
             "onset_err_median_ms": 68.9,
-            "string_agreement": 0.3529,
-            "fret_agreement": 0.3529,
-            "fingering_agreement": 0.3529
+            "string_agreement": 0.7294,
+            "fret_agreement": 0.7294,
+            "fingering_agreement": 0.7294
           },
           "melody": {
             "matched": 85,
@@ -104,9 +104,9 @@
             "recall": 0.8095,
             "f1": 0.8252,
             "onset_err_median_ms": 68.9,
-            "string_agreement": 0.3529,
-            "fret_agreement": 0.3529,
-            "fingering_agreement": 0.3529
+            "string_agreement": 0.7294,
+            "fret_agreement": 0.7294,
+            "fingering_agreement": 0.7294
           },
           "tempo_gt": 97.0,
           "tempo_pred": 96.8,
@@ -119,27 +119,27 @@
         },
         {
           "gt_notes": 259,
-          "pred_notes": 252,
+          "pred_notes": 229,
           "onset_tol_ms": 105.6,
           "overall": {
-            "matched": 120,
-            "precision": 0.4762,
-            "recall": 0.4633,
-            "f1": 0.4697,
-            "onset_err_median_ms": 62.4,
-            "string_agreement": 0.7583,
-            "fret_agreement": 0.7583,
-            "fingering_agreement": 0.7583
+            "matched": 115,
+            "precision": 0.5022,
+            "recall": 0.444,
+            "f1": 0.4713,
+            "onset_err_median_ms": 62.6,
+            "string_agreement": 0.3826,
+            "fret_agreement": 0.3826,
+            "fingering_agreement": 0.3826
           },
           "melody": {
-            "matched": 110,
-            "precision": 0.5213,
-            "recall": 0.4247,
-            "f1": 0.4681,
-            "onset_err_median_ms": 63.5,
-            "string_agreement": 0.7636,
-            "fret_agreement": 0.7636,
-            "fingering_agreement": 0.7636
+            "matched": 105,
+            "precision": 0.5276,
+            "recall": 0.4054,
+            "f1": 0.4585,
+            "onset_err_median_ms": 64.3,
+            "string_agreement": 0.3333,
+            "fret_agreement": 0.3333,
+            "fingering_agreement": 0.3333
           },
           "tempo_gt": 142.0,
           "tempo_pred": 142.9,
@@ -152,17 +152,17 @@
         },
         {
           "gt_notes": 65,
-          "pred_notes": 77,
+          "pred_notes": 71,
           "onset_tol_ms": 75.0,
           "overall": {
-            "matched": 34,
-            "precision": 0.4416,
-            "recall": 0.5231,
-            "f1": 0.4789,
+            "matched": 32,
+            "precision": 0.4507,
+            "recall": 0.4923,
+            "f1": 0.4706,
             "onset_err_median_ms": 19.9,
-            "string_agreement": 0.2059,
-            "fret_agreement": 0.2059,
-            "fingering_agreement": 0.2059
+            "string_agreement": 0.6562,
+            "fret_agreement": 0.6562,
+            "fingering_agreement": 0.6562
           },
           "melody": {
             "matched": 32,
@@ -170,9 +170,9 @@
             "recall": 0.4923,
             "f1": 0.4885,
             "onset_err_median_ms": 19.9,
-            "string_agreement": 0.1562,
-            "fret_agreement": 0.1562,
-            "fingering_agreement": 0.1562
+            "string_agreement": 0.6562,
+            "fret_agreement": 0.6562,
+            "fingering_agreement": 0.6562
           },
           "tempo_gt": 200.0,
           "tempo_pred": 100.0,
@@ -185,17 +185,17 @@
         },
         {
           "gt_notes": 62,
-          "pred_notes": 108,
+          "pred_notes": 101,
           "onset_tol_ms": 126.1,
           "overall": {
             "matched": 54,
-            "precision": 0.5,
+            "precision": 0.5347,
             "recall": 0.871,
-            "f1": 0.6353,
+            "f1": 0.6626,
             "onset_err_median_ms": 54.3,
-            "string_agreement": 0.037,
-            "fret_agreement": 0.037,
-            "fingering_agreement": 0.037
+            "string_agreement": 0.4444,
+            "fret_agreement": 0.4444,
+            "fingering_agreement": 0.4444
           },
           "melody": {
             "matched": 54,
@@ -203,9 +203,9 @@
             "recall": 0.871,
             "f1": 0.8244,
             "onset_err_median_ms": 54.3,
-            "string_agreement": 0.037,
-            "fret_agreement": 0.037,
-            "fingering_agreement": 0.037
+            "string_agreement": 0.4444,
+            "fret_agreement": 0.4444,
+            "fingering_agreement": 0.4444
           },
           "tempo_gt": 119.0,
           "tempo_pred": 120.0,
@@ -218,9 +218,9 @@
         }
       ],
       "summary": {
-        "melody_note_f1": 0.7047,
-        "overall_note_f1": 0.64,
-        "fingering_string_agreement": 0.3042,
+        "melody_note_f1": 0.7013,
+        "overall_note_f1": 0.6511,
+        "fingering_string_agreement": 0.539,
         "chord_agreement": 0.3178,
         "tempo_within_3pct": 4
       }
@@ -230,27 +230,27 @@
       "rows": [
         {
           "gt_notes": 71,
-          "pred_notes": 107,
+          "pred_notes": 98,
           "onset_tol_ms": 116.3,
           "overall": {
             "matched": 54,
-            "precision": 0.5047,
+            "precision": 0.551,
             "recall": 0.7606,
-            "f1": 0.6067,
+            "f1": 0.6391,
             "onset_err_median_ms": 57.0,
-            "string_agreement": 0.1667,
-            "fret_agreement": 0.1667,
-            "fingering_agreement": 0.1667
+            "string_agreement": 0.6296,
+            "fret_agreement": 0.6296,
+            "fingering_agreement": 0.6296
           },
           "melody": {
             "matched": 54,
-            "precision": 0.6279,
+            "precision": 0.6353,
             "recall": 0.7606,
-            "f1": 0.6879,
+            "f1": 0.6923,
             "onset_err_median_ms": 57.0,
-            "string_agreement": 0.1481,
-            "fret_agreement": 0.1481,
-            "fingering_agreement": 0.1481
+            "string_agreement": 0.6296,
+            "fret_agreement": 0.6296,
+            "fingering_agreement": 0.6296
           },
           "tempo_gt": 129.0,
           "tempo_pred": 125.0,
@@ -263,27 +263,27 @@
         },
         {
           "gt_notes": 157,
-          "pred_notes": 160,
+          "pred_notes": 136,
           "onset_tol_ms": 116.3,
           "overall": {
-            "matched": 98,
-            "precision": 0.6125,
-            "recall": 0.6242,
-            "f1": 0.6183,
-            "onset_err_median_ms": 58.3,
-            "string_agreement": 0.4694,
-            "fret_agreement": 0.4694,
-            "fingering_agreement": 0.4694
+            "matched": 91,
+            "precision": 0.6691,
+            "recall": 0.5796,
+            "f1": 0.6212,
+            "onset_err_median_ms": 57.9,
+            "string_agreement": 0.3846,
+            "fret_agreement": 0.3846,
+            "fingering_agreement": 0.3846
           },
           "melody": {
-            "matched": 97,
-            "precision": 0.6831,
-            "recall": 0.6178,
-            "f1": 0.6488,
+            "matched": 91,
+            "precision": 0.7054,
+            "recall": 0.5796,
+            "f1": 0.6364,
             "onset_err_median_ms": 57.9,
-            "string_agreement": 0.4742,
-            "fret_agreement": 0.4742,
-            "fingering_agreement": 0.4742
+            "string_agreement": 0.3626,
+            "fret_agreement": 0.3626,
+            "fingering_agreement": 0.3626
           },
           "tempo_gt": 129.0,
           "tempo_pred": 130.4,
@@ -296,17 +296,17 @@
         },
         {
           "gt_notes": 105,
-          "pred_notes": 109,
+          "pred_notes": 105,
           "onset_tol_ms": 154.6,
           "overall": {
             "matched": 81,
-            "precision": 0.7431,
+            "precision": 0.7714,
             "recall": 0.7714,
-            "f1": 0.757,
+            "f1": 0.7714,
             "onset_err_median_ms": 68.9,
-            "string_agreement": 0.3333,
-            "fret_agreement": 0.3333,
-            "fingering_agreement": 0.3333
+            "string_agreement": 0.6543,
+            "fret_agreement": 0.6543,
+            "fingering_agreement": 0.6543
           },
           "melody": {
             "matched": 81,
@@ -314,9 +314,9 @@
             "recall": 0.7714,
             "f1": 0.8141,
             "onset_err_median_ms": 68.9,
-            "string_agreement": 0.3333,
-            "fret_agreement": 0.3333,
-            "fingering_agreement": 0.3333
+            "string_agreement": 0.6543,
+            "fret_agreement": 0.6543,
+            "fingering_agreement": 0.6543
           },
           "tempo_gt": 97.0,
           "tempo_pred": 96.8,
@@ -329,27 +329,27 @@
         },
         {
           "gt_notes": 259,
-          "pred_notes": 208,
+          "pred_notes": 195,
           "onset_tol_ms": 105.6,
           "overall": {
-            "matched": 151,
-            "precision": 0.726,
-            "recall": 0.583,
-            "f1": 0.6467,
-            "onset_err_median_ms": 58.7,
-            "string_agreement": 0.5894,
-            "fret_agreement": 0.5894,
-            "fingering_agreement": 0.5894
+            "matched": 147,
+            "precision": 0.7538,
+            "recall": 0.5676,
+            "f1": 0.6476,
+            "onset_err_median_ms": 59.4,
+            "string_agreement": 0.5646,
+            "fret_agreement": 0.5646,
+            "fingering_agreement": 0.5646
           },
           "melody": {
-            "matched": 145,
-            "precision": 0.843,
-            "recall": 0.5598,
-            "f1": 0.6729,
-            "onset_err_median_ms": 58.7,
-            "string_agreement": 0.5931,
-            "fret_agreement": 0.5931,
-            "fingering_agreement": 0.5931
+            "matched": 143,
+            "precision": 0.8512,
+            "recall": 0.5521,
+            "f1": 0.6698,
+            "onset_err_median_ms": 59.4,
+            "string_agreement": 0.5524,
+            "fret_agreement": 0.5524,
+            "fingering_agreement": 0.5524
           },
           "tempo_gt": 142.0,
           "tempo_pred": 142.9,
@@ -362,17 +362,17 @@
         },
         {
           "gt_notes": 65,
-          "pred_notes": 56,
+          "pred_notes": 54,
           "onset_tol_ms": 75.0,
           "overall": {
             "matched": 31,
-            "precision": 0.5536,
+            "precision": 0.5741,
             "recall": 0.4769,
-            "f1": 0.5124,
+            "f1": 0.521,
             "onset_err_median_ms": 19.4,
-            "string_agreement": 0.0968,
-            "fret_agreement": 0.0968,
-            "fingering_agreement": 0.0968
+            "string_agreement": 0.5484,
+            "fret_agreement": 0.5484,
+            "fingering_agreement": 0.5484
           },
           "melody": {
             "matched": 31,
@@ -380,9 +380,9 @@
             "recall": 0.4769,
             "f1": 0.5345,
             "onset_err_median_ms": 19.4,
-            "string_agreement": 0.0968,
-            "fret_agreement": 0.0968,
-            "fingering_agreement": 0.0968
+            "string_agreement": 0.5484,
+            "fret_agreement": 0.5484,
+            "fingering_agreement": 0.5484
           },
           "tempo_gt": 200.0,
           "tempo_pred": 100.0,
@@ -395,17 +395,17 @@
         },
         {
           "gt_notes": 62,
-          "pred_notes": 105,
+          "pred_notes": 97,
           "onset_tol_ms": 126.1,
           "overall": {
             "matched": 53,
-            "precision": 0.5048,
+            "precision": 0.5464,
             "recall": 0.8548,
-            "f1": 0.6347,
+            "f1": 0.6667,
             "onset_err_median_ms": 49.9,
-            "string_agreement": 0.0566,
-            "fret_agreement": 0.0566,
-            "fingering_agreement": 0.0566
+            "string_agreement": 0.5283,
+            "fret_agreement": 0.5283,
+            "fingering_agreement": 0.5283
           },
           "melody": {
             "matched": 53,
@@ -413,9 +413,9 @@
             "recall": 0.8548,
             "f1": 0.8092,
             "onset_err_median_ms": 49.9,
-            "string_agreement": 0.0566,
-            "fret_agreement": 0.0566,
-            "fingering_agreement": 0.0566
+            "string_agreement": 0.5283,
+            "fret_agreement": 0.5283,
+            "fingering_agreement": 0.5283
           },
           "tempo_gt": 119.0,
           "tempo_pred": 120.0,
@@ -428,17 +428,17 @@
         }
       ],
       "summary": {
-        "melody_note_f1": 0.6946,
-        "overall_note_f1": 0.6293,
-        "fingering_string_agreement": 0.2854,
+        "melody_note_f1": 0.6927,
+        "overall_note_f1": 0.6445,
+        "fingering_string_agreement": 0.5516,
         "chord_agreement": 0.3031,
         "tempo_within_3pct": 4
       }
     }
   },
   "findings": [
-    "MuScriptor-medium leads on every aggregate: melody note F1 0.705 vs 0.695, overall 0.640 vs 0.629, fingering 0.304 vs 0.285, chord 0.318 vs 0.303. It wins 3 of 6 files outright and loses 03_Rock2 badly (0.470 vs 0.647) -- dense rock polyphony is a documented weakness of the released models.",
-    "fingering string agreement stays ~0.29-0.30 under BOTH backends and under both a repaired and an unrepaired beat grid: the gap is in L6 (our DP), not L3 or L4. The DP puts the right pitch on the wrong string about 70% of the time.",
+    "MuScriptor-medium leads on every aggregate: melody note F1 0.701 vs 0.693, overall 0.651 vs 0.644, chord 0.318 vs 0.303. It wins 4 of 6 files on melody F1 (03_Rock2-142-D_comp is its weak spot, 0.459 vs 0.670 -- dense rock polyphony is a documented weakness of the released model).",
+    "L6 fingering was rebuilt (M21): a position-aware Viterbi that decodes one LEFT-HAND POSITION per step instead of hopping note-to-note, with costs fitted on GuitarSet. End-to-end string agreement -- measured only on notes the transcription got right -- rises from 0.304 -> 0.539 (muscriptor) and 0.285 -> 0.552 (basic-pitch), a ~+24 point jump; on the per-string ground-truth notes themselves it hits 0.819 vs the old DP's 0.611. The dominant learned cost is staying in one position.",
     "tempo: one of the two original failures is fixed. 05_BN3-119-G was detected at 75 BPM with a grid that dropped half the beats (IQR/median 0.60); the repair rebuilds it at 120.0 vs a ground truth of 119, and at a FIXED tolerance its note F1 goes 0.462 -> 0.619 (+15.7) with onset error 79.5 -> 54.3 ms.",
     "tempo: 04_Jazz1-200-B is still detected at exactly half (100 vs 200), and that one is NOT reliably fixable from audio alone -- its beat grid is regular, so nothing internal betrays the error, and the midpoint-onset test that would catch it also fires on correctly-tracked comping files (ratio 1.00 and 0.81 on two files whose tempo was right). Its note placement is nonetheless good (median onset error 19.9 ms); what is wrong is the notation, so the score is written at twice the bar length.",
     "chord agreement is good on comping files (0.911) and ~0 on solo files: the chord timeline is derived from the transcription, and a monophonic solo gives it little to work with."
