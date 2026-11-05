@@ -85,6 +85,22 @@ def test_downbeats_default_to_empty_so_import_mode_is_unchanged():
     assert analyze(notes).downbeats == []
 
 
+def test_auto_routes_to_chord_audio_when_audio_is_present():
+    """Real songs carry bass + harmony; the audio chromagram hears it directly
+    and beats inferring chords from a sparse / 低频缺失 transcript. With no
+    waveform (e.g. MIDI import) we must fall back to note-based."""
+    from chord_audio import audio_chord_available
+    notes = [Note(pitch=60, onset=i * 0.5, duration=0.5) for i in range(24)]
+    # no audio -> note-based
+    assert analyze(notes).backend == "note-based"
+    # audio present -> chord-audio when the librosa path is importable
+    res = analyze(notes, audio=[0.0] * 4000, sr=22050)
+    if audio_chord_available():
+        assert res.backend == "chord-audio"
+    else:
+        assert res.backend == "note-based"
+
+
 def test_demucs_random_shift_is_off_by_default():
     """demucs' `shifts` shifts the mix by a RANDOM 0-0.5 s and averages the
     result over N passes. At N=1 nothing is averaged, so the default we shipped
