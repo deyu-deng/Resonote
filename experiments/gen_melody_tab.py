@@ -25,6 +25,17 @@ CLIP = os.path.join(OUT_DIR, "melody_clip.wav")
 
 def make_clip() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
+    # Rewriting the clip on every run bumps its mtime, which invalidates the
+    # notes cache (load_notes_cache compares source_mtime) and forces a fresh
+    # 3-minute transcription. Only write it when it is missing or wrong.
+    if os.path.exists(CLIP):
+        try:
+            info = sf.info(CLIP)
+            if abs(info.duration - SECS) < 0.01:
+                print(f"[clip] reusing {CLIP} ({info.duration:.1f}s)")
+                return
+        except Exception:
+            pass
     data, sr = sf.read(SRC, dtype="float32", always_2d=True)
     n = int(SECS * sr)
     clip = data[:n].mean(axis=1)

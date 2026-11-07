@@ -228,21 +228,22 @@ def test_every_renderer_emits_the_same_wav_format(monkeypatch, tmp_path):
     assert pcm.max() > 0, "normalising must not silence the audio"
 
 
-def test_gp5_title_drops_what_the_format_cannot_hold():
-    """GP5 encodes strings as code page 1252, so a Chinese song title cannot be
-    stored -- pyguitarpro raised UnicodeEncodeError from inside the write and
-    cost the whole run. Substituting '?' is not the fix: 'Melody — ??' prints
-    like a bug. Keep the legible part, and the real title goes to MusicXML."""
+def test_gp5_title_transliterates_what_the_format_cannot_hold():
+    """GP5 encodes strings as code page 1252, so Chinese cannot be stored --
+    pyguitarpro raised UnicodeEncodeError from inside the write and cost the
+    whole run. Dropping the characters left "Melody ()" where the artist was,
+    which reads like a bug; pinyin keeps the title legible. MusicXML/PDF still
+    carry the real UTF-8 title."""
     from gp_export import _gp5_text
-    assert _gp5_text("Melody — 陶喆") == "Melody"
-    assert _gp5_text("Rain 雨下一整晚") == "Rain"
+    assert _gp5_text("Melody — 陶喆") == "Melody — Tao Zhe"
+    assert _gp5_text("Rain 雨下一整晚") == "Rain Yu Xia Yi Zheng Wan"
     assert _gp5_text("Melody - David Tao") == "Melody - David Tao"
-    assert _gp5_text("纯中文") == "Resonote", "nothing legible -> neutral name"
+    assert _gp5_text("纯中文") == "Chun Zhong Wen", "all-CJK is still readable"
     assert "?" not in _gp5_text("Melody — 陶喆")
     # the shape a real "歌手 - 歌名.mp3" filename actually arrives in
-    assert _gp5_text("陶喆 - Melody") == "Melody", "dangling lead-in"
-    assert _gp5_text("— 无缘") == "Resonote", "dash plus CJK leaves nothing legible"
-    assert _gp5_text("陶喆《Melody》") == "Melody"
+    assert _gp5_text("陶喆 - Melody") == "Tao Zhe - Melody"
+    assert _gp5_text("陶喆《Melody》") == "Tao Zhe Melody"
+    assert _gp5_text("") == "Resonote"
 
 
 def test_a_cjk_title_writes_a_gp5_instead_of_crashing(tmp_path):
@@ -252,20 +253,20 @@ def test_a_cjk_title_writes_a_gp5_instead_of_crashing(tmp_path):
     to_gp5([PlacedNote(pitch=64, onset=0.0, duration=0.5, string=1, fret=0,
                        finger=0)], out, tempo=111.0, title="Melody — 陶喆")
     import guitarpro as gp
-    assert gp.parse(out).title == "Melody"
+    assert gp.parse(out).title == "Melody — Tao Zhe"
 
 
 def test_a_title_the_format_cannot_hold_is_announced(tmp_path, capsys):
-    """The fallback is correct; finding out only by opening the file is not. A
-    user who passed --title and sees "Resonote" cannot tell a dropped argument
-    from a broken writer."""
+    """The transliteration is correct; finding out only by opening the file is
+    not. A user who passed --title deserves to see both the original and what
+    the .gp5 actually says."""
     from gp_export import to_gp5
     from models import PlacedNote
     one = [PlacedNote(pitch=64, onset=0.0, duration=0.5, string=1, fret=0, finger=0)]
 
     to_gp5(one, str(tmp_path / "cjk.gp5"), tempo=111.0, title="雨下一整晚")
     said = capsys.readouterr().out
-    assert "雨下一整晚" in said and "Resonote" in said, said
+    assert "雨下一整晚" in said and "Yu Xia Yi Zheng Wan" in said, said
 
     capsys.readouterr()
     to_gp5(one, str(tmp_path / "latin.gp5"), tempo=111.0, title="Melody")
