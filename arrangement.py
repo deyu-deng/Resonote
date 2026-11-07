@@ -222,6 +222,80 @@ def assign_roles(notes: Sequence[Note], analysis: Optional[AnalysisResult]) -> A
     return arrangement
 
 
+def fill_bass_gaps(arr: Arrangement, analysis: Optional[AnalysisResult]) -> Arrangement:
+    """Give every chord segment a low note even when the AMT only heard the
+    bass in part of the song.
+
+    ``assign_roles`` derives accompaniment only for a *bare melody* -- as soon
+    as a real bass stem appears anywhere, it trusts it completely and derives
+    nothing. On a real recording that is too absolute: MuScriptor heard no
+    bass at all in the first 41 seconds of our test song, so 15 chord segments
+    in a row had no harmonic floor while the rest of the song had 47 bass
+    notes. A one-note-per-segment rule is not the fix either; this bridges the
+    gap by adding a short root (and, on long segments, a fifth for the
+    alternating-bass figure fingerstyle players actually use) on the beat
+    grid, without touching segments the transcription already covers.
+
+    Only runs when real (non-derived) bass notes exist. A bare melody already
+    has a fully derived bass from ``assign_roles``, and doubling that up would
+    just manufacture same-string collisions.
+    """
+    chords = getattr(analysis, "chords", None)
+    beats = getattr(analysis, "beats", None)
+    if not chords or not beats:
+        return arr
+    real_bass = [b for b in arr.bass
+                 if not str(b.source).startswith("derived:")]
+    if not real_bass:
+        return arr
+
+    tempo = float(getattr(analysis, "tempo", 0) or 0) or 120.0
+    beat_len = 60.0 / tempo
+    max_pluck = MAX_PLUCK_BY_STYLE.get((arr.style or "").strip().lower(),
+                                       DEFAULT_MAX_PLUCK)
+    all_notes_now = arr.melody + arr.bass + arr.harmony
+
+    def plucks_near(t: float) -> int:
+        return sum(1 for x in all_notes_now
+                   if abs(x.onset - t) <= PLUCK_CLUSTER_TOL)
+
+    added: List[RoleNote] = []
+    for c in chords:
+        if c.label == "N" or c.root < 0:
+            continue
+        # A real bass note anywhere in this segment means the line is already
+        # there; do not double it.
+        if any(c.start - 0.15 <= b.onset < c.end for b in real_bass):
+            continue
+        seg_beats = [t for t in beats if c.start - 1e-6 <= t < c.end - 1e-6]
+        if not seg_beats:
+            continue
+        # One root on the first beat; on a long (two-bar) segment add a fifth
+        # halfway through so the low line alternates instead of sitting still.
+        long_seg = (c.end - c.start) >= 1.75 * 2 * beat_len
+        slots = [seg_beats[0]]
+        if long_seg and len(seg_beats) >= 4:
+            slots.append(seg_beats[len(seg_beats) // 2])
+        for i, t in enumerate(slots):
+            if plucks_near(t) >= max_pluck:
+                continue                      # do not overfill the picking hand
+            pc = c.root if i == 0 else (c.root + 7) % 12
+            dur = min(beat_len * 1.5, max(0.05, c.end - t))
+            added.append(RoleNote(
+                pitch=_nearest_low_pitch(pc), onset=t, duration=dur,
+                velocity=90, role=Role.BASS,
+                source=f"derived:{c.label}", label=c.label,
+                chord_root=c.root))
+            all_notes_now.append(added[-1])
+
+    if added:
+        arr.bass = sorted(arr.bass + added, key=lambda b: b.onset)
+        arr.judgment_log.append(
+            f"filled {len(added)} missing bass notes in chord segments "
+            f"the transcription left empty (alternating root/fifth)")
+    return arr
+
+
 # --------------------------------------------------------------------------- #
 # 2. VOICING (voice leading for harmony)
 # --------------------------------------------------------------------------- #

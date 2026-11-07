@@ -22,7 +22,7 @@ real fingers rather than on a synthetic line.
 from typing import List
 
 from models import PlacedNote
-from arrangement import build_arrangement
+from arrangement import build_arrangement, fill_bass_gaps
 from fingering import finger as _finger_notes
 
 # Standard tuning. string 1 = high E (thinnest), string 6 = low E (thickest).
@@ -519,6 +519,12 @@ def arrange(notes,
     backend = "file" if edits_file else ("llm" if llm else judge_backend)
     arr = build_arrangement(notes, analysis, instructions, backend, style,
                             edits_file=edits_file)
+
+    # L5.5: a real recording may only be heard playing bass in some sections.
+    # assign_roles trusts any real bass stem wholesale, so the earlier chord
+    # segments are left with no low note at all. Bridge those gaps on the beat
+    # grid before the fingering model sees the arrangement.
+    arr = fill_bass_gaps(arr, analysis)
 
     # L6: one fingering model over every note. The roles L5 decided are tags,
     # not instructions about where to play -- the model was fitted on how
