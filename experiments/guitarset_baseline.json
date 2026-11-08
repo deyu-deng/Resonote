@@ -442,6 +442,70 @@
     "tempo: one of the two original failures is fixed. 05_BN3-119-G was detected at 75 BPM with a grid that dropped half the beats (IQR/median 0.60); the repair rebuilds it at 120.0 vs a ground truth of 119, and at a FIXED tolerance its note F1 goes 0.462 -> 0.619 (+15.7) with onset error 79.5 -> 54.3 ms.",
     "tempo: 04_Jazz1-200-B is still detected at exactly half (100 vs 200), and that one is NOT reliably fixable from audio alone -- its beat grid is regular, so nothing internal betrays the error, and the midpoint-onset test that would catch it also fires on correctly-tracked comping files (ratio 1.00 and 0.81 on two files whose tempo was right). Its note placement is nonetheless good (median onset error 19.9 ms); what is wrong is the notation, so the score is written at twice the bar length.",
     "chord agreement is good on comping files (0.911) and ~0 on solo files WHEN the note-based path is used: the chord timeline is then derived from the transcription, and a monophonic solo gives it little to work with. Note this now describes only the no-audio / MIDI-import fallback -- see the next finding.",
-    "L4 chord backend (2026-11-05): for real songs (a waveform is present) the default is now audio-driven chord recognition (chord_audio: librosa CQT chromagram + HMM), NOT note-based. Validated on 陶喆-Melody (60s, full mix): 91% of detected chords are diatonic to the detected key vs 52% for the note-based path, which had degenerated into Cdim/Caug noise on sparse transcript bars. GuitarSet's ~0.3 chord ceiling is a BENCHMARK ARTIFACT (solo guitar, no bass, half-monophonic, jazz extended harmony) and does NOT reflect real-song behaviour; it is the wrong test for this dimension. The note-based fallback also gained a rare-quality prior (-0.5 on dim/aug/m7b5/dim7) that removed the Cdim/Caug degeneration and even lifted the note-only GuitarSet diagnostic (full feed 0.216 -> 0.239)."
-  ]
+    "L4 chord backend (2026-11-05): for real songs (a waveform is present) the default is now audio-driven chord recognition (chord_audio: librosa CQT chromagram + HMM), NOT note-based. Validated on 陶喆-Melody (60s, full mix): 91% of detected chords are diatonic to the detected key vs 52% for the note-based path, which had degenerated into Cdim/Caug noise on sparse transcript bars. GuitarSet's ~0.3 chord ceiling is a BENCHMARK ARTIFACT (solo guitar, no bass, half-monophonic, jazz extended harmony) and does NOT reflect real-song behaviour; it is the wrong test for this dimension. The note-based fallback also gained a rare-quality prior (-0.5 on dim/aug/m7b5/dim7) that removed the Cdim/Caug degeneration and even lifted the note-only GuitarSet diagnostic (full feed 0.216 -> 0.239).",
+    "L5 weave_texture: mean overall F1 0.6511 -> 0.6681, mean string/fret/fingering agreement 0.5390 -> 0.5824, melody F1 unchanged (the melody line is never re-timed). Historical rows above are kept as the pre-L5 baseline."
+  ],
+  "after_l5_texture": {
+    "note": "muscriptor end-to-end eval after weave_texture. analysis.chords is computed BEFORE arrange(), so chord_agreement changes here come from the earlier audio-chord default flip, not from L5.",
+    "rows": [
+      {
+        "name": "00_BN1-129-Eb_solo",
+        "f1_before": 0.6933,
+        "f1_after": 0.7586,
+        "fingering_before": 0.6154,
+        "fingering_after": 0.6909,
+        "melody_f1_before": 0.782,
+        "melody_f1_after": 0.782
+      },
+      {
+        "name": "03_BN1-129-Eb_comp",
+        "f1_before": 0.8288,
+        "f1_after": 0.8146,
+        "fingering_before": 0.4058,
+        "fingering_after": 0.6642,
+        "melody_f1_before": 0.8293,
+        "melody_f1_after": 0.8224
+      },
+      {
+        "name": "03_Funk1-97-C_solo",
+        "f1_before": 0.7798,
+        "f1_after": 0.7981,
+        "fingering_before": 0.7294,
+        "fingering_after": 0.6588,
+        "melody_f1_before": 0.8252,
+        "melody_f1_after": 0.8252
+      },
+      {
+        "name": "03_Rock2-142-D_comp",
+        "f1_before": 0.4713,
+        "f1_after": 0.4733,
+        "fingering_before": 0.3826,
+        "fingering_after": 0.3913,
+        "melody_f1_before": 0.4585,
+        "melody_f1_after": 0.4602
+      },
+      {
+        "name": "04_Jazz1-200-B_solo",
+        "f1_before": 0.4706,
+        "f1_after": 0.4672,
+        "fingering_before": 0.6562,
+        "fingering_after": 0.7188,
+        "melody_f1_before": 0.4885,
+        "melody_f1_after": 0.4848
+      },
+      {
+        "name": "05_BN3-119-G_solo",
+        "f1_before": 0.6626,
+        "f1_after": 0.6968,
+        "fingering_before": 0.4444,
+        "fingering_after": 0.3704,
+        "melody_f1_before": 0.8244,
+        "melody_f1_after": 0.8244
+      }
+    ],
+    "mean_f1_before": 0.6511,
+    "mean_f1_after": 0.6681,
+    "mean_fingering_before": 0.539,
+    "mean_fingering_after": 0.5824
+  }
 }

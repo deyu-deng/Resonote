@@ -30,6 +30,7 @@ import os
 import statistics
 import sys
 from collections import Counter
+from types import SimpleNamespace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -168,11 +169,47 @@ def reference_metrics(limit: int = 0) -> dict:
             "n_takes": len(files), "mean": means, "range": spread}
 
 
-def subject_metrics(cache: str, wav: str) -> dict:
+def _analysis_for(raw, y, sr, wav: str, cache_path: str = ""):
+    """L4 is expensive (beat tracking + CQT chroma over a full song) and does
+    not depend on L5, so A/B-ing texture passes should not pay for it every
+    time. Cache the AnalysisResult fields the arrangement actually reads,
+    keyed to the waveform's mtime so a changed song invalidates it."""
+    stamp = os.path.getmtime(wav)
+    if cache_path and os.path.exists(cache_path):
+        try:
+            d = json.load(open(cache_path, encoding="utf-8"))
+            if abs(d.get("source_mtime", -1) - stamp) < 1e-6:
+                return SimpleNamespace(
+                    tempo=d["tempo"], key=d["key"], beats=d["beats"],
+                    downbeats=d.get("downbeats", []),
+                    sections=[SimpleNamespace(**s) for s in d.get("sections", [])],
+                    chords=[SimpleNamespace(**c) for c in d["chords"]],
+                    backend=d.get("backend", "cached"),
+                    grid_backend=d.get("grid_backend", "cached"))
+        except (ValueError, KeyError, OSError):
+            pass                       # a stale/corrupt cache is not fatal
+    from analysis import analyze
+    an = analyze(raw, audio=y, sr=sr)
+    if cache_path:
+        os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
+        json.dump({
+            "source_mtime": stamp,
+            "tempo": an.tempo, "key": an.key, "beats": an.beats,
+            "downbeats": list(getattr(an, "downbeats", [])),
+            "sections": [{"label": s.label, "start": s.start, "end": s.end,
+                          "bars": s.bars} for s in an.sections],
+            "chords": [{"label": c.label, "root": c.root,
+                        "quality": c.quality, "start": c.start, "end": c.end,
+                        "confidence": c.confidence} for c in an.chords],
+            "backend": an.backend, "grid_backend": an.grid_backend,
+        }, open(cache_path, "w", encoding="utf-8"))
+    return an
+
+
+def subject_metrics(cache: str, wav: str, analysis_cache: str = "") -> dict:
     """Exactly what the current L4->L5->L6 chain puts on the page."""
     import soundfile as sf
     from models import Note
-    from analysis import analyze
     from quantize import quantize_notes, quantize_placed
     from arrange import arrange
 
@@ -184,7 +221,7 @@ def subject_metrics(cache: str, wav: str) -> dict:
            for n in payload["notes"]]
     y, sr = sf.read(wav, dtype="float32", always_2d=True)
     y = y.mean(axis=1)
-    an = analyze(raw, audio=y, sr=sr)
+    an = _analysis_for(raw, y, sr, wav, analysis_cache)
     placed = quantize_placed(
         arrange(quantize_notes(raw, an, subdivision=2), analysis=an),
         an, subdivision=2)
@@ -210,12 +247,20 @@ def main() -> None:
     ap.add_argument("--cache", default=DEFAULT_CACHE)
     ap.add_argument("--wav", default=DEFAULT_WAV)
     ap.add_argument("--json", default=DEFAULT_JSON)
+    ap.add_argument("--analysis-cache", default=os.path.join(
+        ROOT, "output", "melody", "analysis_full.json"),
+        help="cache the (L5-independent) L4 result for fast texture A/B runs")
+    ap.add_argument("--skip-reference", action="store_true",
+                    help="reuse the reference numbers from the saved baseline")
     ap.add_argument("--compare", action="store_true",
                     help="also print the delta against a saved baseline")
     args = ap.parse_args()
 
-    ref = reference_metrics(args.ref_limit)
-    sub = subject_metrics(args.cache, args.wav)
+    if args.skip_reference and os.path.exists(args.json):
+        ref = json.load(open(args.json, encoding="utf-8"))["reference"]
+    else:
+        ref = reference_metrics(args.ref_limit)
+    sub = subject_metrics(args.cache, args.wav, args.analysis_cache)
 
     print(f"reference : {ref['source']}")
     print(f"subject   : {sub['source']}  ({sub['notes']} notes, "
@@ -253,9 +298,12 @@ def main() -> None:
               "reference": ref, "subject": sub}
     if args.compare and os.path.exists(args.json):
         old = json.load(open(args.json, encoding="utf-8"))
-        print("\nDelta vs saved baseline (arranged):")
+        # The saved file keeps the PRE-texture snapshot so a delta still means
+        # "how far the L5 work moved the needle", not "how far since last run".
+        prior = old.get("subject_pre_texture", old["subject"])
+        print("\nDelta vs pre-L5-texture snapshot (arranged):")
         for k in DEFINITIONS:
-            d = sub["arranged"][k] - old["subject"]["arranged"][k]
+            d = sub["arranged"][k] - prior["arranged"][k]
             print(f"  {k:<20} {d:+.3f}")
     else:
         with open(args.json, "w", encoding="utf-8") as f:
