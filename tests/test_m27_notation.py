@@ -109,11 +109,15 @@ def test_accompanying_voice_rests_are_hidden_not_deleted():
     assert total > 0
 
 
-def test_voice_one_rests_stay_visible():
+def test_no_rests_are_printed_on_a_tab_staff():
+    """After L5 weaving, voice 1 also gets short rests on nearly every
+    off-beat. On a TAB staff rhythm is read from stems/beams, so printing
+    those squiggles turns every bar into clutter. ALL rests are hidden; their
+    durations still fill each voice's timeline."""
     placed = [_p(0.0, 0, duration=0.5, string=1)]
     root = _root(placed, tempo=120.0)
     rests = [n for n in root.findall(".//note") if n.find("rest") is not None]
-    assert rests and all(n.get("print-object") is None for n in rests)
+    assert rests and all(n.get("print-object") == "no" for n in rests)
 
 
 def test_stem_direction_is_fixed_per_voice():

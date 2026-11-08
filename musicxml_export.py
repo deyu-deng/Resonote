@@ -226,11 +226,12 @@ def _rest_el(measure, dur: int, voice: str = "1", staves: int = 1,
              hidden: bool = False):
     # <print-object="no"> keeps the rest in the timeline (each voice still has
     # to add up to a whole bar or engravers misalign everything after it) but
-    # stops it being DRAWN. A four-voice tab otherwise prints 2-5 rests per
-    # bar for the accompanying voices, on top of the notes they sit under --
-    # MuseScore's handbook recommends exactly this attribute for the unwanted
-    # rests that voices 3/4 produce. Voice 1 keeps visible rests: its silence
-    # is real rhythmic information for the player.
+    # stops it being DRAWN. On a TAB staff the rhythm is read from the stems,
+    # beams and flags over the fret numbers, NOT from a forest of squiggly
+    # rests between them; MuseScore's handbook recommends this attribute for
+    # the unwanted rests that multiple voices produce. Once L5 started weaving
+    # the parts onto off-beats, voice 1 gained hundreds of short rests too,
+    # and printed them all over the page -- so all voices are hidden now.
     attrs = {"print-object": "no"} if hidden else {}
     n = SubElement(measure, "note", **attrs)
     SubElement(n, "rest")
@@ -616,7 +617,7 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
                     continue
                 if g - bar_start > cursor:
                     _rest_run(m, bar_start + cursor, g - bar_start - cursor,
-                              v, staves, hidden=(v != "1"))
+                              v, staves, hidden=True)
                 for j, p in enumerate(notes):
                     fresh = "stop" not in ties      # a tie continuation is not plucked again
                     _note_el(m, p.pitch, dur, p.string, p.fret, voice=v,
@@ -637,7 +638,7 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
             # complete timeline; a wholly silent voice is simply absent
             if cursor < SLOTS_PER_MEASURE:
                 _rest_run(m, bar_start + cursor, SLOTS_PER_MEASURE - cursor,
-                          v, staves, hidden=(v != "1"))
+                          v, staves, hidden=True)
             touched.add(mi)
 
     rough = tostring(score, encoding="unicode")

@@ -297,6 +297,133 @@ def fill_bass_gaps(arr: Arrangement, analysis: Optional[AnalysisResult]) -> Arra
 
 
 # --------------------------------------------------------------------------- #
+# 2b. TEXTURE — weave the parts in TIME instead of stacking them
+# --------------------------------------------------------------------------- #
+def weave_texture(arr: Arrangement, analysis: Optional[AnalysisResult],
+                  harmony_per_beat: int = 1,
+                  max_per_slot: int = 1) -> Arrangement:
+    """Spread a block-chord arrangement into a fingerstyle texture.
+
+    Why this exists
+    ---------------
+    AMT transcribes a *mix*: at a chord attack it reports every sounding note
+    with (almost) the same onset. L5 used to keep those onsets, so 78% of all
+    struck events were 2-4 notes stacked on the beat and the off-beats were
+    empty. A human fingerstyle arrangement does the opposite. The classic
+    Travis picking figure (Merle Travis / Chet Atkins, see e.g. Guitar Wiz's
+    "Travis Picking", Guitar Alliance's pattern lesson, Guitar World's
+    "fingerstyle blues with alternating bass and melody") is:
+
+        thumb  - alternating root/fifth on the BEATS (steady quarter pulse)
+        fingers - chord tones and melody on the OFF-BEATS in between
+
+    and published arrangements state it plainly: "bring out the melody (upward
+    stems) and have the accompaniment provide a flowing harmony of arpeggiated
+    chords underneath" (Marv Pontkalleg arrangement notes, HubPages).
+
+    So the rule here is: leave the melody line and the bass exactly where the
+    transcription put them, keep ONE chord tone per beat on the off-beat, and
+    leave the rest out. This is arrangement, not transcription -- a solo
+    guitar cannot voice a full mix, and published arrangements routinely
+    reduce the harmony this way. No note is added and no pitch is changed;
+    only harmony notes are dropped or re-timed, so the melody (the part with
+    a ground truth) survives untouched.
+
+    Durations are shortened to one eighth as well. A chord tone that keeps its
+    original two-beat sustain would (a) seal the string against the next note
+    in L6's collision pass and (b) cross barlines, which is what makes
+    MuseScore draw the parallel tie arcs over sustained block chords.
+    """
+    if analysis is None or not arr.harmony:
+        return arr
+    tempo = float(getattr(analysis, "tempo", 0) or 0) or 120.0
+    eighth = 30.0 / tempo                 # one eighth grid slot, seconds
+    beat = 60.0 / tempo
+    if eighth <= 0:
+        return arr
+
+    def slot_of(t: float) -> int:
+        return max(0, int(round(t / eighth)))
+
+    # Fixed voices: the tune and the bass stay exactly where the transcription
+    # heard them. A transcription of a full mix reports 4-6 chord tones at each
+    # attack; one guitar cannot play all of them in a solo arrangement, and a
+    # published arrangement keeps only the ones that carry the harmony.
+    occupied: dict[int, int] = {}
+    for role in ("melody", "bass"):
+        for rn in getattr(arr, role):
+            s = slot_of(rn.onset)
+            occupied[s] = occupied.get(s, 0) + 1
+
+    chords = list(getattr(analysis, "chords", None) or [])
+
+    def chord_tones(t: float) -> set:
+        for c in chords:
+            if c.start - 1e-6 <= t < c.end and getattr(c, "label", "N") != "N":
+                return set(_chord_triad(c.root, c.quality))
+        return set()
+
+    # One chord tone per beat, on the off-beat. That is the "band in one
+    # guitar" reduction: bass on the beat, a chord tone between beats, melody
+    # on top. Everything else is deliberately left out -- not moved to another
+    # slot, because moving it just turns one 4-note stack into two 2-note
+    # stacks and the texture is still blocky (measured: chord_ratio got WORSE,
+    # 0.778 -> 0.890, on the first attempt at this function).
+    by_beat: dict[int, List[RoleNote]] = {}
+    for h in arr.harmony:
+        by_beat.setdefault(int(h.onset / beat), []).append(h)
+
+    kept: List[RoleNote] = []
+    dropped = 0
+    moved = 0
+    for bi, grp in sorted(by_beat.items()):
+        tones = chord_tones(bi * beat + 0.001)
+
+        def rank(h: RoleNote):
+            # A chord tone first, then the louder note, then one near the
+            # middle of the fretboard (avoids the high-position clutter).
+            return (0 if h.pitch % 12 in tones else 1,
+                    -h.velocity, abs(h.pitch - 64))
+
+        selected = sorted(grp, key=rank)[:harmony_per_beat]
+        dropped += len(grp) - len(selected)
+        for h in selected:
+            offbeat = 2 * bi + 1
+            candidates = [offbeat + d for d in
+                          (0, -1, 1, 2, -2, 3, -3, 4, -4)]
+            candidates.append(slot_of(h.onset))
+            candidates = sorted({s for s in candidates if s >= 0},
+                                key=lambda s: (0 if s % 2 else 1,
+                                               abs(s - offbeat)))
+            # A genuinely EMPTY slot is worth more than a merely legal one:
+            # putting a chord tone on a slot that already has the melody
+            # creates another stacked attack. Only when no empty slot is
+            # nearby do we accept a shared slot (up to max_per_slot), and
+            # only when even that fails do we leave the beat silent.
+            chosen = next((s for s in candidates
+                           if occupied.get(s, 0) == 0), None)
+            if chosen is None:
+                chosen = next((s for s in candidates
+                               if occupied.get(s, 0) < max_per_slot), None)
+            if chosen is None:            # no room: silence, not a stack
+                dropped += 1
+                continue
+            occupied[chosen] = occupied.get(chosen, 0) + 1
+            if chosen != slot_of(h.onset):
+                moved += 1
+                h.onset = chosen * eighth
+            h.duration = min(h.duration, eighth * 0.9)
+            kept.append(h)
+
+    arr.harmony = sorted(kept, key=lambda x: x.onset)
+    arr.judgment_log.append(
+        f"wove texture: kept {len(kept)}/{len(kept) + dropped} harmony notes "
+        f"({moved} moved to off-beats, {dropped} left out for breathing room); "
+        f"melody and bass unchanged")
+    return arr
+
+
+# --------------------------------------------------------------------------- #
 # 2. VOICING (voice leading for harmony)
 # --------------------------------------------------------------------------- #
 def voice(arr: Arrangement) -> Arrangement:

@@ -19,10 +19,10 @@ measure the new model against, so a regression has to beat it on a player's
 real fingers rather than on a synthetic line.
 """
 
-from typing import List
+from typing import List, Optional
 
 from models import PlacedNote
-from arrangement import build_arrangement, fill_bass_gaps
+from arrangement import build_arrangement, fill_bass_gaps, weave_texture
 from fingering import finger as _finger_notes
 
 # Standard tuning. string 1 = high E (thinnest), string 6 = low E (thickest).
@@ -500,7 +500,9 @@ def arrange(notes,
             judge_backend: str = "auto",
             style: str = "fingerstyle",
             llm: bool = False,
-            edits_file: str = "") -> List[PlacedNote]:
+            edits_file: str = "",
+            weave: bool = True,
+            texture_kwargs: Optional[dict] = None) -> List[PlacedNote]:
     """Build the L5 arrangement, then finger every role.
 
     With ``analysis=None`` (or a bare melody), only the melody is fingered —
@@ -511,6 +513,10 @@ def arrange(notes,
     OpenAI-compatible provider configured via env). Falls back to ``judge_backend``
     otherwise. ``edits_file`` takes precedence and routes judgment through an
     externally reviewed file of edits (see arrangement.make_file_fn).
+
+    ``weave=True`` (default) applies the L5.7 texture pass: bass on the beats,
+    one chord tone on the off-beat, melody unchanged. Set it False to get the
+    old flat layout back for an A/B measurement.
     """
     notes = list(notes)
     if not notes:
@@ -525,6 +531,12 @@ def arrange(notes,
     # segments are left with no low note at all. Bridge those gaps on the beat
     # grid before the fingering model sees the arrangement.
     arr = fill_bass_gaps(arr, analysis)
+
+    # L5.7: weave the block chords into a fingerstyle texture. Opt-out exists
+    # so a change in the arrangement can be A/B'd against the flat layout
+    # without touching the rest of the chain.
+    if weave:
+        arr = weave_texture(arr, analysis, **(texture_kwargs or {}))
 
     # L6: one fingering model over every note. The roles L5 decided are tags,
     # not instructions about where to play -- the model was fitted on how
