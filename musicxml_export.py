@@ -26,6 +26,7 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 from xml.dom import minidom
 
 from models import PlacedNote
+from technique import legato_max_span
 
 SLOTS_PER_MEASURE = 8          # 4/4, one slot = one eighth note
 DIVISIONS = 2                  # divisions per quarter -> one slot = 1 division
@@ -43,6 +44,63 @@ _NOTATION_LEVEL = {"slur", "slide", "glissando"}
 _TYPES = {1: ("eighth", 0), 2: ("quarter", 0), 3: ("quarter", 1),
           4: ("half", 0), 6: ("half", 1), 8: ("whole", 0)}
 _CLEAN = sorted(_TYPES, reverse=True)
+
+# Pitch class -> number of sharps (negative = flats) for the MAJOR key with
+# that tonic. A minor key shares its relative major's signature, so the mode
+# is carried by <mode> rather than by a second table.
+_MAJOR_FIFTHS = {0: 0, 1: 7, 2: 2, 3: -3, 4: 4, 5: -1,
+                 6: 6, 7: 1, 8: -4, 9: 3, 10: -2, 11: 5}
+_PC_OF_NAME = {"C": 0, "C#": 1, "D": 2, "D#": 3, "E": 4, "F": 5,
+               "F#": 6, "G": 7, "G#": 8, "A": 9, "A#": 10, "B": 11}
+
+# Chord quality -> MusicXML <kind>. The analysis layer's quality strings are
+# the short guitar-player spellings; MuseScore needs the spec's words.
+_HARMONY_KIND = {
+    "": "major", "maj": "major", "M": "major",
+    "m": "minor", "min": "minor",
+    "7": "dominant", "dom": "dominant",
+    "maj7": "major-seventh", "M7": "major-seventh",
+    "m7": "minor-seventh", "min7": "minor-seventh",
+    "maj9": "major-ninth", "m9": "minor-ninth", "9": "dominant-ninth",
+    "6": "major-sixth", "m6": "minor-sixth",
+    "m7b5": "half-diminished", "dim7": "diminished-seventh",
+    "dim": "diminished", "aug": "augmented",
+    "sus": "suspended-fourth", "sus2": "suspended-second",
+    "sus4": "suspended-fourth",
+}
+
+
+def _key_signature(key_str: str):
+    """"B major" / "C# minor" -> (fifths, mode). Unknown text stays C major."""
+    if not key_str:
+        return 0, None
+    parts = key_str.strip().split()
+    pc = _PC_OF_NAME.get(parts[0])
+    if pc is None:
+        return 0, None
+    mode = parts[1].lower() if len(parts) > 1 else "major"
+    if mode.startswith("min"):
+        return _MAJOR_FIFTHS[(pc + 3) % 12], "minor"
+    return _MAJOR_FIFTHS[pc], "major"
+
+
+def _harmony_el(measure, chord) -> None:
+    """One chord name over a bar. MusicXML <harmony> is what engravers turn
+    into the 'F#m7' text above the staff; without it a tab tells the player
+    which frets to hold but not what the harmony is doing."""
+    root_pc = int(getattr(chord, "root", 0)) % 12
+    name = _STEP[root_pc]
+    label = str(getattr(chord, "label", "") or "")
+    suffix = label[len(name):] if label.startswith(name) else ""
+    harmony = SubElement(measure, "harmony")
+    root = SubElement(harmony, "root")
+    SubElement(root, "root-step").text = name[0]
+    if len(name) > 1:
+        SubElement(root, "root-alter").text = "1"
+    attrs = {"text": suffix} if suffix else {}
+    kind = SubElement(harmony, "kind", **attrs)
+    kind.text = _HARMONY_KIND.get(str(getattr(chord, "quality", "") or "").lower(),
+                                  "major")
 
 
 def _segments(slot: int, slots: int):
@@ -99,6 +157,11 @@ def _note_el(measure, midi: int, dur: int, string: int, fret: int,
     SubElement(n, "type").text = tname
     for _ in range(dots):
         SubElement(n, "dot")
+    # One stem direction per voice. Without it MuseScore decides per note and
+    # a four-voice tab ends up with stems poking both ways inside the same
+    # beat, which reads as four unrelated parts. Voice 1 (melody) points up,
+    # every lower part down -- the convention in printed fingerstyle scores.
+    SubElement(n, "stem").text = "up" if voice == "1" else "down"
     _staves_el(n, staves)
     notations = SubElement(n, "notations")
     for tie in ties:                    # <tied> is what the tab staff draws
@@ -114,7 +177,11 @@ def _note_el(measure, midi: int, dur: int, string: int, fret: int,
     if finger:
         SubElement(tech, "fingering").text = str(int(finger))
     if pluck:
-        SubElement(tech, "right-hand").text = str(pluck)
+        # MusicXML calls the right-hand p/i/m/a marker <pluck>. <right-hand>
+        # is not an element of <technical> at all, so every reader (MuseScore
+        # included) silently dropped it and the printed tab showed no right-
+        # hand fingering whatsoever.
+        SubElement(tech, "pluck").text = str(pluck)
     marks = marks or {"starts": [], "stops": []}
     # Two levels: <hammer-on>/<pull-off> belong inside <technical>, while
     # <slur>/<slide>/<glissando> belong directly under <notations>, beside
@@ -155,8 +222,17 @@ def _technique_el(tech, technique) -> None:
         SubElement(tech, "harmonic")
 
 
-def _rest_el(measure, dur: int, voice: str = "1", staves: int = 1):
-    n = SubElement(measure, "note")
+def _rest_el(measure, dur: int, voice: str = "1", staves: int = 1,
+             hidden: bool = False):
+    # <print-object="no"> keeps the rest in the timeline (each voice still has
+    # to add up to a whole bar or engravers misalign everything after it) but
+    # stops it being DRAWN. A four-voice tab otherwise prints 2-5 rests per
+    # bar for the accompanying voices, on top of the notes they sit under --
+    # MuseScore's handbook recommends exactly this attribute for the unwanted
+    # rests that voices 3/4 produce. Voice 1 keeps visible rests: its silence
+    # is real rhythmic information for the player.
+    attrs = {"print-object": "no"} if hidden else {}
+    n = SubElement(measure, "note", **attrs)
     SubElement(n, "rest")
     SubElement(n, "duration").text = str(dur)
     SubElement(n, "voice").text = voice
@@ -168,11 +244,12 @@ def _rest_el(measure, dur: int, voice: str = "1", staves: int = 1):
     return n
 
 
-def _rest_run(measure, start_slot: int, slots: int, voice: str, staves: int = 1):
+def _rest_run(measure, start_slot: int, slots: int, voice: str, staves: int = 1,
+              hidden: bool = False):
     """Silence, split the same way notes are — a 5-eighth gap is not one rest
     any more than it is one note."""
     for g, dur in _segments(start_slot, slots):
-        _rest_el(measure, dur, voice=voice, staves=staves)
+        _rest_el(measure, dur, voice=voice, staves=staves, hidden=hidden)
 
 
 def _tuning_name(midi: int):
@@ -182,7 +259,8 @@ def _tuning_name(midi: int):
     return step, alter, midi // 12 - 1
 
 
-def _xml_technique_marks(placed: Sequence[PlacedNote]) -> dict:
+def _xml_technique_marks(placed: Sequence[PlacedNote],
+                         tempo: float = 120.0) -> dict:
     """Turn the single-flag techniques into the start/stop *pairs* MusicXML wants.
 
     GP5 stores a hammer-on as one flag on the note the left hand produces, and
@@ -225,8 +303,15 @@ def _xml_technique_marks(placed: Sequence[PlacedNote]) -> dict:
     # beat need different numbers -- handing them out pair-by-pair in string
     # order gave both of them "1", which makes a reader close the wrong one.
     pairs = []                       # (start_note, stop_note, kind, extra)
+    # Second line of defence: a technique can arrive here from an import or a
+    # hand-edited note list without having gone through infer_techniques. A
+    # slur across half a bar is worse than no slur, so refuse to draw it. The
+    # threshold is shared with the inference side (LEGATO_MAX_SPAN_BEATS).
+    max_span = legato_max_span(tempo)
     for seq in by_string.values():
         for a, b in zip(seq, seq[1:]):
+            if b.onset - a.onset > max_span + 1e-6:
+                continue
             t = b.technique
             if t is not None and (t.hammer or t.pull_off):
                 pairs.append((a, b, "hammer-on" if t.hammer else "pull-off", {}))
@@ -259,27 +344,35 @@ def _xml_technique_marks(placed: Sequence[PlacedNote]) -> dict:
 def _finger_marks(placed: Sequence[PlacedNote], tempo: float) -> set:
     """Ids of the notes that print a left-hand finger.
 
-    One per beat, not one per note. A finger number above every note turns the
-    page into a wall of digits -- measured on the Melody arrangement it was
-    1666 numbers on 1992 notes, stacked four deep over every chord, and it
-    buried the hammer/pull-off and slide symbols the page exists to show. A
-    player carries a fingering across the beat; re-stating it on every
-    sixteenth adds nothing but noise.
+    Printed fingerstyle scores do not put a digit over every note. They mark
+    the fingering where the hand has to make a DECISION -- at the start of a
+    phrase and whenever the hand changes position -- and let the player carry
+    it in between. One per beat was already a long way from one per note, but
+    still put 455 numbers on the four-page Melody score, colliding with stems
+    and with the slurs the page exists to show.
+
+    So: one marking per two-beat block. Tempting as it is to add one at every
+    hand-position change, a chord puts four different frets at the SAME onset
+    -- sorting the notes flat makes a "position change" of nearly every note,
+    and the first attempt at that rule raised the printed digits from 455 to
+    654. A stable time sample is both sparser and more honest about what a
+    player can read.
 
     The GP5 keeps all of them: Guitar Pro draws fingerings next to the fret
     number and lets the user switch them off, which is a different display
     problem from a printed page.
     """
     beat = 60.0 / float(tempo or 120.0)
+    block = 2.0 * beat
     keep = set()
-    last_beat = None
+    last_block = None
     for p in sorted(placed, key=lambda n: (n.onset, n.pitch)):
         if not getattr(p, "finger", 0):
             continue                    # open string: no left-hand finger
-        here = int(round(p.onset / beat))
-        if here != last_beat:
+        here = int(p.onset / block)
+        if here != last_block:
             keep.add(id(p))
-            last_beat = here
+            last_block = here
     return keep
 
 
@@ -287,7 +380,9 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
                    title: str = "Resonote",
                    tuning: Optional[Sequence[int]] = None,
                    staves: int = 1,
-                   anchor: Optional[float] = None) -> str:
+                   anchor: Optional[float] = None,
+                   key: str = "",
+                   chords: Optional[Sequence] = None) -> str:
     """Render an arrangement as MusicXML.
 
     ``staves=1`` (default) is tablature, which MuseScore renders correctly.
@@ -307,6 +402,11 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
     A pickup before the anchor is handled by backing the grid off whole
     measures, so the pickup gets its own leading measure (rests in front of
     it) instead of being clamped onto beat 1 of measure 1.
+
+    ``key`` (e.g. "B major") writes the real key signature instead of a
+    hardcoded C, and ``chords`` (an AnalysisResult's chord segments) writes
+    one <harmony> name above each bar. Both are optional: imported tabs have
+    no analysis to pass.
     """
     if staves not in (1, 2):
         raise ValueError(f"staves must be 1 (tab) or 2 (staff + tab), got {staves}")
@@ -322,7 +422,7 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
         bar_sec = SLOTS_PER_MEASURE / slots_per_sec
         anchor -= bar_sec * math.ceil((anchor - first) / bar_sec)
     finger_marks = _finger_marks(placed, tempo)
-    tech_marks = _xml_technique_marks(placed)
+    tech_marks = _xml_technique_marks(placed, tempo)
 
     # (start_slot, length, note) -- length capped at the next attack on the
     # same string, exactly like the GP5 exporter
@@ -361,8 +461,16 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
     m1 = SubElement(part, "measure", number="1")
     attrs = SubElement(m1, "attributes")
     SubElement(attrs, "divisions").text = str(DIVISIONS)
-    key = SubElement(attrs, "key")
-    SubElement(key, "fifths").text = "0"
+    # The real key, not a hardcoded C. Verified on MuseScore 4.7.5: on a TAB
+    # staff it does not draw a key signature at all (the glyphs near the TAB
+    # clef belong to the 4/4 time signature), so writing fifths=5 for a
+    # B-major song costs nothing visually and is correct for every reader that
+    # DOES use <key> -- including the staff+tab layout once that works.
+    fifths, mode = _key_signature(key)
+    key_el = SubElement(attrs, "key")
+    SubElement(key_el, "fifths").text = str(fifths)
+    if mode:
+        SubElement(key_el, "mode").text = mode
     time = SubElement(attrs, "time")
     SubElement(time, "beats").text = "4"
     SubElement(time, "beat-type").text = "4"
@@ -463,6 +571,21 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
     measures = [m1] + [SubElement(part, "measure", number=str(i + 1))
                        for i in range(1, n_measures)]
 
+    # Chord names above the staff. One per bar -- the segment covering the
+    # midpoint -- which is how published charts are read; a per-beat forest
+    # of labels would fight the TAB numbers for the same vertical space.
+    # Written before the notes so the engraver places it at the bar start.
+    if chords:
+        bar_sec = SLOTS_PER_MEASURE / slots_per_sec
+        for mi, m in enumerate(measures):
+            mid = anchor + (mi + 0.5) * bar_sec
+            seg = next((c for c in chords
+                        if getattr(c, "start", 0.0) - 1e-6 <= mid
+                        < getattr(c, "end", 0.0)
+                        and str(getattr(c, "label", "N")) != "N"), None)
+            if seg is not None:
+                _harmony_el(m, seg)
+
     # A voice that is silent for a whole measure contributes nothing, so it is
     # not written at all -- and the <backup> that would have to precede it is
     # not written either. That backup is not cosmetic: MuseScore silently
@@ -493,7 +616,7 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
                     continue
                 if g - bar_start > cursor:
                     _rest_run(m, bar_start + cursor, g - bar_start - cursor,
-                              v, staves)
+                              v, staves, hidden=(v != "1"))
                 for j, p in enumerate(notes):
                     fresh = "stop" not in ties      # a tie continuation is not plucked again
                     _note_el(m, p.pitch, dur, p.string, p.fret, voice=v,
@@ -501,14 +624,20 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
                              technique=getattr(p, "technique", None),
                              finger=(getattr(p, "finger", 0)
                                      if fresh and id(p) in finger_marks else 0),
-                             pluck=getattr(p, "pluck", "") if fresh else "",
+                             # Same sampling points as the left hand. Printing
+                             # p/i/m/a on EVERY note stacks three or four
+                             # letters over each chord and buries the TAB
+                             # numbers; a printed score marks the picking hand
+                             # where it changes, not on every attack.
+                             pluck=(getattr(p, "pluck", "")
+                                    if fresh and id(p) in finger_marks else ""),
                              marks=(tech_marks.get(id(p)) if fresh else None))
                 cursor = g - bar_start + dur
             # gaps inside a voice still need rests, so the voice stays a
             # complete timeline; a wholly silent voice is simply absent
             if cursor < SLOTS_PER_MEASURE:
                 _rest_run(m, bar_start + cursor, SLOTS_PER_MEASURE - cursor,
-                          v, staves)
+                          v, staves, hidden=(v != "1"))
             touched.add(mi)
 
     rough = tostring(score, encoding="unicode")
@@ -524,9 +653,11 @@ def write_musicxml(placed, out_path, tempo: float = 120.0,
                    title: str = "Resonote",
                    tuning: Optional[Sequence[int]] = None,
                    staves: int = 1,
-                   anchor: Optional[float] = None) -> str:
+                   anchor: Optional[float] = None,
+                   key: str = "",
+                   chords: Optional[Sequence] = None) -> str:
     xml = build_musicxml(placed, tempo=tempo, title=title, tuning=tuning,
-                         staves=staves, anchor=anchor)
+                         staves=staves, anchor=anchor, key=key, chords=chords)
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(xml)
     return out_path

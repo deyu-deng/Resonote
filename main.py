@@ -138,11 +138,14 @@ def _musicxml_for_engraving(res, args) -> Optional[str]:
     from pipeline import measure_anchor
     stem = os.path.splitext(args.pdf)[0]
     tmp = stem + ".musicxml"
+    result_analysis = getattr(res, "analysis", None)
     write_musicxml(res.placed, tmp, tempo=res.tempo,
                    title=args.title or os.path.splitext(
                        os.path.basename(args.pdf))[0],
                    tuning=getattr(res, "tuning", None),
-                   anchor=measure_anchor(getattr(res, "analysis", None)))
+                   anchor=measure_anchor(result_analysis),
+                   key=getattr(res, "key", "") or "",
+                   chords=getattr(result_analysis, "chords", None))
     return tmp
 
 

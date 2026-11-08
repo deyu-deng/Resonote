@@ -85,6 +85,23 @@ def _eighth_at(tempo: float) -> float:
 # below a sixteenth at any tempo a tab is written at.
 LEGATO_GAP = 0.005
 
+# A technique is ONE hand movement, so the two onsets have to be close in
+# time as well as continuous in sound. Checking only the gap after the first
+# note ends was not enough: a bass that rings for two beats and is followed by
+# a note on the same string has gap == 0, so it was marked as a hammer/slide
+# and the engraver drew a slur across half a bar. On 《Melody》(111 BPM) that
+# produced 17 pairs spanning >0.6 s, 8 of them >1.5 s, longest 2.43 s -- the
+# "long weird curves" on the printed page. One beat is the widest span a
+# legato figure can plausibly cover (an eighth is the normal case).
+LEGATO_MAX_SPAN_BEATS = 1.0
+
+# Shared with musicxml_export so the writer applies the same guard to
+# techniques that arrived by any other route (hand-edited, imported, ...).
+def legato_max_span(tempo: float) -> float:
+    if not tempo or tempo <= 0:
+        tempo = 120.0
+    return LEGATO_MAX_SPAN_BEATS * 60.0 / float(tempo)
+
 
 def _group_by_string(placed: Sequence[PlacedNote]) -> dict:
     """string -> notes on it, time-ordered. A technique is a property of one
@@ -113,6 +130,7 @@ def infer_techniques(placed: Sequence[PlacedNote],
     # How close the second onset must be for it to be a left-hand-only
     # continuation of the first: they have to meet, not merely be near.
     window = LEGATO_GAP
+    max_span = legato_max_span(tempo)
     marked = 0
 
     for string, notes in _group_by_string(placed).items():
@@ -120,6 +138,12 @@ def infer_techniques(placed: Sequence[PlacedNote],
             gap = b.onset - (a.onset + a.duration)
             if gap > window or gap < -eighth:
                 continue                      # a separate pluck, or far apart
+            # Two notes a whole bar apart can still have gap == 0 when the
+            # first one simply rang until the second began. That is two
+            # plucks, not one left-hand motion -- and it draws a slur right
+            # across the score. Bound the onset-to-onset distance as well.
+            if b.onset - a.onset > max_span + 1e-6:
+                continue
             step = b.fret - a.fret
             if step == 0:
                 continue                      # same fret twice = re-pick, not legato

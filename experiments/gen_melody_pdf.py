@@ -98,7 +98,9 @@ def main() -> None:
         f.write(html_preview_string(placed, tempo=eff_tempo,
                                     subtitle=analysis.key))
     write_musicxml(placed, musicxml, tempo=eff_tempo, title=title,
-                   anchor=measure_anchor(analysis))
+                   anchor=measure_anchor(analysis),
+                   key=getattr(analysis, "key", "") or "",
+                   chords=getattr(analysis, "chords", None))
 
     root = ET.parse(musicxml).getroot()
     counts = {}

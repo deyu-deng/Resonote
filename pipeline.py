@@ -315,7 +315,9 @@ def run(input_path: Optional[str] = None, *,
     if musicxml_path:
         from musicxml_export import write_musicxml
         write_musicxml(placed, musicxml_path, tempo=eff_tempo,
-                       title=score_title, anchor=downbeat)
+                       title=score_title, anchor=downbeat,
+                       key=getattr(analysis, "key", "") or "",
+                       chords=getattr(analysis, "chords", None))
 
     wav_bytes = None
 

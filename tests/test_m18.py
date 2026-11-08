@@ -397,7 +397,9 @@ def _fingered():
     """A thumbed bass note and an annular melody note, as L6 places them."""
     bass = _p(6, 3, 0.0, duration=0.5, role="bass")
     bass.pluck, bass.finger = "p", 3
-    tune = _p(1, 5, 0.5, duration=0.5)
+    # one two-beat block apart: the printed score marks the picking hand at
+    # each new block, so both fingers survive sparsification
+    tune = _p(1, 5, 1.0, duration=0.5)
     tune.pluck, tune.finger = "a", 1
     return [bass, tune]
 
@@ -420,10 +422,13 @@ def test_gp5_writes_both_hands_fingering(tmp_path):
 
 
 def test_musicxml_writes_both_hands_fingering():
+    """Right-hand p/i/m/a is MusicXML <pluck>. It used to be written as
+    <right-hand>, which is not an element of <technical> at all: every reader
+    ignored it, so the printed tab carried no right-hand fingering."""
     from musicxml_export import build_musicxml
     xml = build_musicxml(_fingered(), tempo=120.0)
-    assert "<right-hand>p</right-hand>" in xml
-    assert "<right-hand>a</right-hand>" in xml
+    assert "<pluck>p</pluck>" in xml
+    assert "<pluck>a</pluck>" in xml
     assert "<fingering>3</fingering>" in xml
     assert "<fingering>1</fingering>" in xml
 
@@ -434,4 +439,4 @@ def test_a_note_with_no_fingering_prints_no_fingering():
     bare = _p(2, 3, 0.0)
     bare.finger, bare.pluck = 0, ""
     xml = build_musicxml([bare], tempo=120.0)
-    assert "<fingering>" not in xml and "<right-hand>" not in xml
+    assert "<fingering>" not in xml and "<pluck>" not in xml
