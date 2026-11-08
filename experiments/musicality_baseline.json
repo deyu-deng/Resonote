@@ -1,0 +1,101 @@
+{
+  "definitions": {
+    "notes_per_beat": "notes / beats; overall density",
+    "chord_ratio": "fraction of onset groups holding 2+ simultaneous notes (block-chord-ness; human fingerstyle interleaves voices)",
+    "mean_simultaneous": "mean notes per onset group",
+    "silence_ratio": "fraction of eighth-note slots with no attack (breathing room)",
+    "ioi_entropy": "normalised entropy of quantised inter-onset intervals (rhythmic variety; 0 = one repeated rhythm)",
+    "long_note_ratio": "fraction of notes ringing longer than one beat",
+    "cross_bar_ratio": "fraction of notes crossing a barline -- each one becomes a <tie> and hence a long arc on the TAB staff",
+    "bar_density_cv": "coefficient of variation of per-bar note counts (phrase-level ebb and flow; 0 = perfectly flat)",
+    "voice_overlap": "fraction of onset groups mixing 2+ roles (bass/harmony/melody struck at the exact same instant); only defined for the arranged output"
+  },
+  "lower_is_better": [
+    "chord_ratio",
+    "cross_bar_ratio",
+    "long_note_ratio",
+    "mean_simultaneous",
+    "voice_overlap"
+  ],
+  "reference": {
+    "source": "GuitarSet JAMS ground truth, 360 takes",
+    "mean": {
+      "notes_per_beat": 2.8955570691750814,
+      "chord_ratio": 0.3466441072682848,
+      "mean_simultaneous": 1.7238360873047414,
+      "silence_ratio": 0.32353801053339715,
+      "ioi_entropy": 0.39286533416493974,
+      "long_note_ratio": 0.1358256426248334,
+      "cross_bar_ratio": 0.10645595829697327,
+      "bar_density_cv": 0.2942181155458749,
+      "voice_overlap": 0.0
+    },
+    "range": {
+      "notes_per_beat": [
+        0.5719046273956623,
+        14.267208207544245
+      ],
+      "chord_ratio": [
+        0.0,
+        0.9736842105263158
+      ],
+      "mean_simultaneous": [
+        1.0,
+        4.262820512820513
+      ],
+      "silence_ratio": [
+        0.030303030303030276,
+        0.7404580152671756
+      ],
+      "ioi_entropy": [
+        0.0,
+        0.9652016987500656
+      ],
+      "long_note_ratio": [
+        0.0,
+        0.6031746031746031
+      ],
+      "cross_bar_ratio": [
+        0.0,
+        0.38095238095238093
+      ],
+      "bar_density_cv": [
+        0.062166254732357755,
+        0.7296453076428863
+      ],
+      "voice_overlap": [
+        0.0,
+        0.0
+      ]
+    },
+    "n_takes": 360
+  },
+  "subject": {
+    "source": "Resonote full chain on notes_full.json",
+    "notes": 2033,
+    "tempo": 111.11111111110982,
+    "key": "B major",
+    "arranged": {
+      "notes_per_beat": 4.1300929235168455,
+      "chord_ratio": 0.7775147928994083,
+      "mean_simultaneous": 2.4059171597633138,
+      "silence_ratio": 0.141260162601626,
+      "ioi_entropy": 0.09464467753500994,
+      "long_note_ratio": 0.1042793900639449,
+      "cross_bar_ratio": 0.17314313821938024,
+      "bar_density_cv": 0.3655038417908262,
+      "voice_overlap": 0.7183431952662722
+    },
+    "transcription_input": {
+      "notes_per_beat": 5.1213898916968095,
+      "chord_ratio": 0.7397849462365591,
+      "mean_simultaneous": 2.7118279569892474,
+      "silence_ratio": 0.14517766497461926,
+      "ioi_entropy": 0.07790768324405414,
+      "long_note_ratio": 0.13124504361617764,
+      "cross_bar_ratio": 0.1360031720856463,
+      "bar_density_cv": 0.5353255781271956,
+      "voice_overlap": 0.0
+    }
+  }
+}
