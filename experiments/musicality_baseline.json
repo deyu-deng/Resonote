@@ -72,19 +72,19 @@
   },
   "subject": {
     "source": "Resonote full chain on notes_full.json",
-    "notes": 1167,
+    "notes": 1233,
     "tempo": 111.11111111110982,
     "key": "B major",
     "arranged": {
-      "notes_per_beat": 2.3611974970962093,
-      "chord_ratio": 0.33490566037735847,
-      "mean_simultaneous": 1.3761792452830188,
-      "silence_ratio": 0.1417004048582996,
-      "ioi_entropy": 0.18130821239014625,
-      "long_note_ratio": 0.09425878320479864,
-      "cross_bar_ratio": 0.1842330762639246,
-      "bar_density_cv": 0.3133354006990485,
-      "voice_overlap": 0.21462264150943397
+      "notes_per_beat": 2.494735658885712,
+      "chord_ratio": 0.35335689045936397,
+      "mean_simultaneous": 1.452296819787986,
+      "silence_ratio": 0.1406882591093117,
+      "ioi_entropy": 0.17287542229745,
+      "long_note_ratio": 0.08921330089213302,
+      "cross_bar_ratio": 0.1759935117599351,
+      "bar_density_cv": 0.34153994168567975,
+      "voice_overlap": 0.2414605418138987
     },
     "transcription_input": {
       "notes_per_beat": 5.1213898916968095,
@@ -154,7 +154,21 @@
         "bar_density_cv": 0.3133354006990485,
         "voice_overlap": 0.21462264150943397
       }
+    },
+    {
+      "label": "after section density curve + downbeat roll chords + L5.8 designed legato",
+      "metrics": {
+        "notes_per_beat": 2.494735658885712,
+        "chord_ratio": 0.35335689045936397,
+        "mean_simultaneous": 1.452296819787986,
+        "silence_ratio": 0.1406882591093117,
+        "ioi_entropy": 0.17287542229745,
+        "long_note_ratio": 0.08921330089213302,
+        "cross_bar_ratio": 0.1759935117599351,
+        "bar_density_cv": 0.34153994168567975,
+        "voice_overlap": 0.2414605418138987
+      }
     }
   ],
-  "note": "Reference is GuitarSet human takes. `subject_pre_texture` is the pre-L5 snapshot; `subject` is the current chain. Compare against the pre-texture snapshot with --compare semantics."
+  "note": "Reference = 360 GuitarSet human takes. `subject_pre_texture` is the pre-L5 snapshot; `milestones` records each texture change; `subject` is the current full chain. Roll voices keep their original onset, so the end-to-end (pitch, onset) score is unaffected."
 }

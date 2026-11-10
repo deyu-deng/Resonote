@@ -84,8 +84,12 @@ def main() -> None:
     sl = sum(1 for p in placed if p.technique is not None and p.technique.slide)
     from collections import Counter
     roles = dict(Counter(p.role for p in placed))
+    # infer_techniques.last_count counts ONLY the pairs it marked itself;
+    # L5.8 designed some ornaments up front and the inference skips those, so
+    # printing last_count as "total" under-reports the page (71 vs 39).
     print(f"[L6.5] techniques: hammer={h} pull_off={po} slide={sl} "
-          f"total={infer_techniques.last_count}  ({len(placed)} placed notes)",
+          f"total={h + po + sl} (inference added {infer_techniques.last_count}, "
+          f"rest designed by L5.8)  ({len(placed)} placed notes)",
           flush=True)
     print(f"[L5] roles={roles}", flush=True)
     print(f"[L4] backend={analysis.backend} key={analysis.key} "
@@ -100,7 +104,8 @@ def main() -> None:
     write_musicxml(placed, musicxml, tempo=eff_tempo, title=title,
                    anchor=measure_anchor(analysis),
                    key=getattr(analysis, "key", "") or "",
-                   chords=getattr(analysis, "chords", None))
+                   chords=getattr(analysis, "chords", None),
+                   staves=2)   # published form: five-line staff over TAB
 
     root = ET.parse(musicxml).getroot()
     counts = {}
