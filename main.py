@@ -145,7 +145,11 @@ def _musicxml_for_engraving(res, args) -> Optional[str]:
                    tuning=getattr(res, "tuning", None),
                    anchor=measure_anchor(result_analysis),
                    key=getattr(res, "key", "") or "",
-                   chords=getattr(result_analysis, "chords", None))
+                   chords=getattr(result_analysis, "chords", None),
+                   # A printed fingerstyle score is standard notation over
+                   # TAB. The --musicxml artifact stays tab-only for alphaTab;
+                   # this one is what MuseScore engraves.
+                   staves=2)
     return tmp
 
 

@@ -84,7 +84,7 @@ def _key_signature(key_str: str):
     return _MAJOR_FIFTHS[pc], "major"
 
 
-def _harmony_el(measure, chord) -> None:
+def _harmony_el(measure, chord, staff: int = 0) -> None:
     """One chord name over a bar. MusicXML <harmony> is what engravers turn
     into the 'F#m7' text above the staff; without it a tab tells the player
     which frets to hold but not what the harmony is doing."""
@@ -101,6 +101,8 @@ def _harmony_el(measure, chord) -> None:
     kind = SubElement(harmony, "kind", **attrs)
     kind.text = _HARMONY_KIND.get(str(getattr(chord, "quality", "") or "").lower(),
                                   "major")
+    if staff:                     # chord names belong above the FIVE-LINE staff
+        SubElement(harmony, "staff").text = str(staff)
 
 
 def _segments(slot: int, slots: int):
@@ -130,25 +132,34 @@ def _pitch_el(parent, midi: int):
     return p
 
 
-def _staves_el(n, staves: int):
-    """Which staff(s) this note appears on. <staff> sits after the dots and
-    before <notations>; with two staves the same note is written once and
-    drawn on both, which is how a score shows staff and tab together."""
-    for s in range(1, staves + 1):
-        SubElement(n, "staff").text = str(s)
+def _staff_el(n, staff: int):
+    """A note belongs to EXACTLY ONE staff.
+
+    The old writer put two <staff> children on a single <note> to mean "draw
+    this on the staff and on the tab". MusicXML has no such thing: <staff> is
+    singular, and MuseScore 4.7.5 answered by importing an empty five-line
+    staff with the fret numbers floating above it. The published layout needs
+    one full pass over the measure per staff, separated by <backup>.
+    """
+    if staff:
+        SubElement(n, "staff").text = str(staff)
 
 
 def _note_el(measure, midi: int, dur: int, string: int, fret: int,
              voice: str = "1", ties: Sequence[str] = (), chord: bool = False,
              staves: int = 1, technique=None, finger: int = 0,
-             pluck: str = "", marks=None):
+             pluck: str = "", marks=None, staff: int = 0,
+             tab: bool = True, stem_up: bool = True):
     n = SubElement(measure, "note")
     if chord:                             # <chord> must be the first child
         SubElement(n, "chord")
-    # guitar is written an octave above its sounding pitch so the treble
-    # clef + clef-octave-change -1 reads the way every printed score does;
-    # the tab staff ignores <pitch> and uses <fret>/<string> anyway
-    _pitch_el(n, midi + (12 if staves == 2 else 0))
+    # <pitch> stays at the SOUNDING pitch on both staves. The 8vb treble clef
+    # (clef-octave-change=-1) is what moves the written position up an octave
+    # for the player; the engraver does that itself. The old writer added 12 to
+    # staff-1 pitches as well, and MuseScore 4.7.5 then moved them up AGAIN --
+    # verified on a rendered sample: melody notes floated 3-4 ledger lines
+    # above the staff. The TAB ignores <pitch> and reads <fret>/<string>.
+    _pitch_el(n, midi)
     SubElement(n, "duration").text = str(dur)
     for tie in ties:                    # <tie> sits between duration and voice
         SubElement(n, "tie", type=tie)
@@ -161,14 +172,15 @@ def _note_el(measure, midi: int, dur: int, string: int, fret: int,
     # a four-voice tab ends up with stems poking both ways inside the same
     # beat, which reads as four unrelated parts. Voice 1 (melody) points up,
     # every lower part down -- the convention in printed fingerstyle scores.
-    SubElement(n, "stem").text = "up" if voice == "1" else "down"
-    _staves_el(n, staves)
+    SubElement(n, "stem").text = "up" if stem_up else "down"
+    _staff_el(n, staff)
     notations = SubElement(n, "notations")
     for tie in ties:                    # <tied> is what the tab staff draws
         SubElement(notations, "tied", type=tie)
     tech = SubElement(notations, "technical")
-    SubElement(tech, "fret").text = str(fret)      # fret BEFORE string
-    SubElement(tech, "string").text = str(string)
+    if tab:
+        SubElement(tech, "fret").text = str(fret)      # fret BEFORE string
+        SubElement(tech, "string").text = str(string)
     # Fingerings are what turn a tab into a *fingerstyle* tab: 1-4 is the left
     # hand, p/i/m/a the right. Both are already decided upstream (the left hand
     # by the decode's hand position, the right by which string the note landed
@@ -199,6 +211,12 @@ def _note_el(measure, midi: int, dur: int, string: int, fret: int,
     for el, attrs in marks["stops"]:
         if el in _NOTATION_LEVEL:
             SubElement(notations, el, type="stop")
+    # An empty <technical/> (or <notations/>) is not valid in every importer,
+    # and the five-line staff deliberately carries no fret/string data.
+    if len(tech) == 0:
+        notations.remove(tech)
+    if len(notations) == 0:
+        n.remove(notations)
     return n
 
 
@@ -223,7 +241,7 @@ def _technique_el(tech, technique) -> None:
 
 
 def _rest_el(measure, dur: int, voice: str = "1", staves: int = 1,
-             hidden: bool = False):
+             hidden: bool = False, staff: int = 0):
     # <print-object="no"> keeps the rest in the timeline (each voice still has
     # to add up to a whole bar or engravers misalign everything after it) but
     # stops it being DRAWN. On a TAB staff the rhythm is read from the stems,
@@ -241,16 +259,17 @@ def _rest_el(measure, dur: int, voice: str = "1", staves: int = 1,
     SubElement(n, "type").text = tname
     for _ in range(dots):
         SubElement(n, "dot")
-    _staves_el(n, staves)
+    _staff_el(n, staff)
     return n
 
 
 def _rest_run(measure, start_slot: int, slots: int, voice: str, staves: int = 1,
-              hidden: bool = False):
+              hidden: bool = False, staff: int = 0):
     """Silence, split the same way notes are — a 5-eighth gap is not one rest
     any more than it is one note."""
     for g, dur in _segments(start_slot, slots):
-        _rest_el(measure, dur, voice=voice, staves=staves, hidden=hidden)
+        _rest_el(measure, dur, voice=voice, staves=staves,
+                 hidden=hidden, staff=staff)
 
 
 def _tuning_name(midi: int):
@@ -383,18 +402,22 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
                    staves: int = 1,
                    anchor: Optional[float] = None,
                    key: str = "",
-                   chords: Optional[Sequence] = None) -> str:
+                   chords: Optional[Sequence] = None,
+                   print_fingering: bool = False) -> str:
     """Render an arrangement as MusicXML.
 
-    ``staves=1`` (default) is tablature, which MuseScore renders correctly.
+    ``staves=1`` is tablature only. ``staves=2`` is the published fingerstyle
+    form -- a five-line staff above the TAB -- written as two complete passes
+    over each measure separated by a full-measure <backup>. A note can belong
+    to only one staff; the earlier "one note, two <staff> children" encoding
+    looked plausible but made MuseScore 4.7.5 import an empty five-line staff.
 
-    ``staves=2`` asks for standard notation above the tab and is NOT working
-    yet: MuseScore 4.7.5 imports it as an empty five-line staff with the fret
-    numbers floating above the tab lines. Multi-staff MusicXML appears to want
-    each staff written as a full pass through the measure separated by a
-    measure-length <backup>, which is a different layout job from the voice
-    grouping below. Kept here because the encoding is already correct for
-    alphaTab; do not ship it as an engraving option until it is verified.
+    ``print_fingering`` defaults to False. Printed fingerstyle charts do not
+    put 1-4 under every note -- the fret numbers already tell the player where
+    the hand goes, and HubPages' published Marv Pontkalleg arrangement says
+    plainly: "Fretting-hand fingering isn't shown in the notation staff as it
+    can be worked out from the tab". The GP5 keeps the full fingering, where it
+    is a per-note setting the player can switch off.
 
     ``anchor`` is the timeline position of measure 1's first beat, in seconds
     -- the first detected downbeat when the tracker found one. Left None, the
@@ -515,6 +538,8 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
     metro = SubElement(dtype, "metronome")
     SubElement(metro, "beat-unit").text = "quarter"
     SubElement(metro, "per-minute").text = str(int(round(tempo)))
+    if staves == 2:
+        SubElement(direction, "staff").text = "1"
 
     # Group the notes into as few voices as possible: two notes that start and
     # stop together share a voice as a <chord>, and a voice only takes its next
@@ -585,7 +610,7 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
                         < getattr(c, "end", 0.0)
                         and str(getattr(c, "label", "N")) != "N"), None)
             if seg is not None:
-                _harmony_el(m, seg)
+                _harmony_el(m, seg, staff=(1 if staves == 2 else 0))
 
     # A voice that is silent for a whole measure contributes nothing, so it is
     # not written at all -- and the <backup> that would have to precede it is
@@ -594,52 +619,79 @@ def build_musicxml(placed: Sequence[PlacedNote], tempo: float = 120.0,
     # held a six-note chord in voice 1 and whole rests in voices 2-6, while
     # accepting the same file with those silent voices removed. Silence is
     # silence in MusicXML; there is nothing for a reader to guess.
-    touched: set = set()          # measures that already carry a voice
-    for vi, segments in enumerate(voices):
-        v = str(vi + 1)
-        for mi, m in enumerate(measures):
-            bar_start = mi * SLOTS_PER_MEASURE
-            bar_end = bar_start + SLOTS_PER_MEASURE
-            if not any(bar_start <= g < bar_end for g, _d, _n, _t in segments):
+    def backup(m):
+        bk = SubElement(m, "backup")
+        SubElement(bk, "duration").text = str(SLOTS_PER_MEASURE)
+
+    def emit_staff(m, mi: int, staff_no: int) -> bool:
+        """One complete pass over the measure, for one staff.
+
+        With two staves the same music is written twice -- once as pitches on
+        the five-line staff, once as fret/string pairs on the TAB -- and the
+        second pass starts with a <backup> back to the barline. Voice ids are
+        offset on staff 2 so an importer cannot merge the two passes.
+        """
+        bar_start = mi * SLOTS_PER_MEASURE
+        bar_end = bar_start + SLOTS_PER_MEASURE
+        written = False
+        for vi, segments in enumerate(voices):
+            if not any(bar_start <= g < bar_end
+                       for g, _d, _n, _t in segments):
                 continue
-            # Rewind the cursor before this voice's notes. MusicXML voices are
-            # simultaneous, not sequential: without a <backup> the second voice
-            # starts where the first one ended, so a measure's durations sum to
-            # N x its length instead of its length. That is invalid MusicXML,
-            # and the readers disagree about how lenient to be, so it is
-            # written correctly rather than left to their moods.
-            if mi in touched:
-                bk = SubElement(m, "backup")
-                SubElement(bk, "duration").text = str(SLOTS_PER_MEASURE)
+            # MusicXML voices are simultaneous, not sequential: without a
+            # <backup> the second voice starts where the first one ended.
+            if written:
+                backup(m)
+            v = str(vi + 1 + (100 if staff_no == 2 else 0))
+            staff_id = staff_no if staves == 2 else 0
+            on_tab = staves == 1 or staff_no == 2
             cursor = 0
             for g, dur, notes, ties in segments:
                 if not bar_start <= g < bar_end:
                     continue
                 if g - bar_start > cursor:
                     _rest_run(m, bar_start + cursor, g - bar_start - cursor,
-                              v, staves, hidden=True)
+                              v, staves, hidden=True, staff=staff_id)
                 for j, p in enumerate(notes):
-                    fresh = "stop" not in ties      # a tie continuation is not plucked again
+                    fresh = "stop" not in ties  # a tie continuation is not plucked
+                    marks = tech_marks.get(id(p)) if fresh else None
+                    if marks and not on_tab:
+                        # The five-line staff shows the drawn curves, while
+                        # H/P/S live with the fret numbers on the TAB.
+                        marks = {
+                            "starts": [x for x in marks["starts"]
+                                       if x[0] in _NOTATION_LEVEL],
+                            "stops": [x for x in marks["stops"]
+                                      if x[0] in _NOTATION_LEVEL],
+                        }
                     _note_el(m, p.pitch, dur, p.string, p.fret, voice=v,
                              ties=ties, chord=bool(j), staves=staves,
                              technique=getattr(p, "technique", None),
                              finger=(getattr(p, "finger", 0)
-                                     if fresh and id(p) in finger_marks else 0),
-                             # Same sampling points as the left hand. Printing
-                             # p/i/m/a on EVERY note stacks three or four
-                             # letters over each chord and buries the TAB
-                             # numbers; a printed score marks the picking hand
-                             # where it changes, not on every attack.
+                                     if print_fingering and fresh
+                                     and id(p) in finger_marks else 0),
+                             # p/i/m/a only on the TAB: on the five-line staff
+                             # they would sit among the noteheads for nothing.
                              pluck=(getattr(p, "pluck", "")
-                                    if fresh and id(p) in finger_marks else ""),
-                             marks=(tech_marks.get(id(p)) if fresh else None))
+                                    if on_tab and fresh
+                                    and id(p) in finger_marks else ""),
+                             marks=marks, staff=staff_id, tab=on_tab,
+                             stem_up=(vi == 0))
                 cursor = g - bar_start + dur
             # gaps inside a voice still need rests, so the voice stays a
             # complete timeline; a wholly silent voice is simply absent
             if cursor < SLOTS_PER_MEASURE:
                 _rest_run(m, bar_start + cursor, SLOTS_PER_MEASURE - cursor,
-                          v, staves, hidden=True)
-            touched.add(mi)
+                          v, staves, hidden=True, staff=staff_id)
+            written = True
+        return written
+
+    for mi, m in enumerate(measures):
+        first_written = emit_staff(m, mi, 1)
+        if staves == 2:
+            if first_written:
+                backup(m)              # rewind to the barline for the TAB pass
+            emit_staff(m, mi, 2)
 
     rough = tostring(score, encoding="unicode")
     pretty = minidom.parseString(rough).toprettyxml(indent="  ")
@@ -656,9 +708,11 @@ def write_musicxml(placed, out_path, tempo: float = 120.0,
                    staves: int = 1,
                    anchor: Optional[float] = None,
                    key: str = "",
-                   chords: Optional[Sequence] = None) -> str:
+                   chords: Optional[Sequence] = None,
+                   print_fingering: bool = False) -> str:
     xml = build_musicxml(placed, tempo=tempo, title=title, tuning=tuning,
-                         staves=staves, anchor=anchor, key=key, chords=chords)
+                         staves=staves, anchor=anchor, key=key, chords=chords,
+                         print_fingering=print_fingering)
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(xml)
     return out_path

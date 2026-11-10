@@ -424,13 +424,20 @@ def test_gp5_writes_both_hands_fingering(tmp_path):
 def test_musicxml_writes_both_hands_fingering():
     """Right-hand p/i/m/a is MusicXML <pluck>. It used to be written as
     <right-hand>, which is not an element of <technical> at all: every reader
-    ignored it, so the printed tab carried no right-hand fingering."""
+    ignored it, so the printed tab carried no right-hand fingering.
+
+    Left-hand 1-4 is opt-in: printed fingerstyle charts leave it off (the fret
+    numbers already say where the hand goes), while the GP5 keeps every note's
+    fingering as a switchable display setting.
+    """
     from musicxml_export import build_musicxml
     xml = build_musicxml(_fingered(), tempo=120.0)
     assert "<pluck>p</pluck>" in xml
     assert "<pluck>a</pluck>" in xml
-    assert "<fingering>3</fingering>" in xml
-    assert "<fingering>1</fingering>" in xml
+    assert "<fingering>" not in xml            # off by default
+    opted_in = build_musicxml(_fingered(), tempo=120.0, print_fingering=True)
+    assert "<fingering>3</fingering>" in opted_in
+    assert "<fingering>1</fingering>" in opted_in
 
 
 def test_a_note_with_no_fingering_prints_no_fingering():

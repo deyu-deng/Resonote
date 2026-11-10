@@ -22,7 +22,8 @@ real fingers rather than on a synthetic line.
 from typing import List, Optional
 
 from models import PlacedNote
-from arrangement import build_arrangement, fill_bass_gaps, weave_texture
+from arrangement import (build_arrangement, fill_bass_gaps, weave_texture,
+                         design_legato)
 from fingering import finger as _finger_notes
 
 # Standard tuning. string 1 = high E (thinnest), string 6 = low E (thickest).
@@ -502,7 +503,9 @@ def arrange(notes,
             llm: bool = False,
             edits_file: str = "",
             weave: bool = True,
-            texture_kwargs: Optional[dict] = None) -> List[PlacedNote]:
+            texture_kwargs: Optional[dict] = None,
+            legato: bool = True,
+            legato_per_bar: int = 1) -> List[PlacedNote]:
     """Build the L5 arrangement, then finger every role.
 
     With ``analysis=None`` (or a bare melody), only the melody is fingered —
@@ -517,6 +520,11 @@ def arrange(notes,
     ``weave=True`` (default) applies the L5.7 texture pass: bass on the beats,
     one chord tone on the off-beat, melody unchanged. Set it False to get the
     old flat layout back for an A/B measurement.
+
+    ``legato=True`` applies L5.8: a small, deliberate number of hammer-on /
+    pull-off / slide pairs per bar, designed at arrangement time rather than
+    left to a post-hoc scan. ``legato_per_bar`` caps them so the printed page
+    stays tasteful.
     """
     notes = list(notes)
     if not notes:
@@ -559,4 +567,9 @@ def arrange(notes,
     for p in placed:
         p.pluck = PLUCK.get(p.string, "")
     _assign_fingers(placed)
+
+    # L5.8: decide the ornaments here, where the string/fret layout is final,
+    # instead of hoping the timing happened to leave two touching notes.
+    if legato:
+        design_legato(placed, analysis, per_bar=legato_per_bar)
     return placed

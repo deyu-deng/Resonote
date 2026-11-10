@@ -148,6 +148,12 @@ def infer_techniques(placed: Sequence[PlacedNote],
             if step == 0:
                 continue                      # same fret twice = re-pick, not legato
             if abs(step) == 1:
+                # L5.8 may already have DESIGNED this pair (including a two-
+                # fret ornament, which this conservative scan will not guess).
+                # Do not restate it or count it twice.
+                if b.technique is not None and (b.technique.hammer
+                                               or b.technique.pull_off):
+                    continue
                 # One semitone, the string never re-sounded: the left hand made
                 # the second note. Direction decides which instruction it is,
                 # and this is the only place that knows it.
@@ -160,6 +166,8 @@ def infer_techniques(placed: Sequence[PlacedNote],
                 marked += 1
             elif 3 <= abs(step) <= 5 and a.duration <= eighth \
                     and a.fret > 0 and b.fret > 0:
+                if a.technique is not None and a.technique.slide:
+                    continue                  # already designed by L5.8
                 # A quick jump across several frets, the second note short
                 # enough that the finger kept travelling. Both ends fretted:
                 # a slide needs a finger at each end, and you cannot arrive at

@@ -90,5 +90,9 @@ def quantize_placed(placed: Sequence[PlacedNote],
             finger=p.finger,
             pluck=p.pluck,
             role=p.role,
+            # A technique is a notational decision carried from L5.8. Dropping
+            # it here silently erased every hammer/pull/slide that the
+            # arrangement had designed, because this pass rebuilds the note.
+            technique=p.technique,
         ))
     return out

@@ -53,8 +53,10 @@ class TestMusicXmlExport(unittest.TestCase):
         self.assertEqual(lines[6], ("D", "4"))
 
     def test_staff_and_tab_together(self):
-        # the published form: five-line staff over tablature, one voice serving
-        # both, each note saying which staves to draw on
+        # Published form: a full pass over the measure for the five-line staff,
+        # then <backup>, then the same notes as fret/string pairs on the TAB.
+        # A single <note> with two <staff> children is NOT valid MusicXML --
+        # MuseScore imported that as an empty five-line staff.
         root = _root([pn(0.0, 1.0, 1, 0)], staves=2)
         attrs = root.find("./part/measure/attributes")
         self.assertEqual(attrs.find("staves").text, "2")
@@ -65,14 +67,19 @@ class TestMusicXmlExport(unittest.TestCase):
             attrs.find('clef[@number="1"]/clef-octave-change').text, "-1")
         self.assertEqual(
             attrs.find('staff-details[@number="2"]/staff-lines').text, "6")
-        self.assertEqual([s.text for s in root.find(".//note").findall("staff")],
-                         ["1", "2"])
+        notes = [n for n in root.findall(".//note") if n.find("rest") is None]
+        self.assertEqual([n.findtext("staff") for n in notes], ["1", "2"])
+        self.assertTrue(all(len(n.findall("staff")) == 1 for n in notes))
+        self.assertEqual(len(root.findall(".//backup")), 1)
+        self.assertEqual(len(root.findall(".//fret")), 1)   # TAB staff only
+        self.assertEqual(root.find(".//note/voice").text, "1")
+        self.assertEqual([n.findtext("voice") for n in notes][1], "101")
 
-    def test_written_pitch_follows_the_guitar_octave_convention(self):
-        # A printed guitar score writes middle C an octave up and lets
-        # clef-octave-change=-1 put it back, while tab ignores <pitch> and
-        # reads <fret>/<string>. So the same note carries a different number
-        # per mode -- get it wrong and the staff is silently an octave off.
+    def test_written_pitch_stays_at_sounding_pitch_on_both_staves(self):
+        # <pitch> is the sounding pitch on both staves; the 8vb treble clef
+        # (clef-octave-change=-1) is what shifts the *drawn* position. Adding
+        # 12 to staff 1 made MuseScore shift it twice: rendered melody notes
+        # floated 3-4 ledger lines above the staff.
         def midi_of(root):
             p = root.find(".//note/pitch")
             alter = p.find("alter")
@@ -81,7 +88,7 @@ class TestMusicXmlExport(unittest.TestCase):
                     + 12 * (int(p.find("octave").text) + 1))
         placed = [pn(0.0, 1.0, 5, 7)]                 # sounding MIDI 52
         self.assertEqual(midi_of(_root(placed, staves=1)), 52)
-        self.assertEqual(midi_of(_root(placed, staves=2)), 64)
+        self.assertEqual(midi_of(_root(placed, staves=2)), 52)
 
     def test_rejects_bad_staves(self):
         with self.assertRaises(ValueError):

@@ -24,11 +24,12 @@ import json
 import os
 import urllib.error
 import urllib.request
+from collections import Counter
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from models import Note
+from models import Note, Technique
 from analysis import AnalysisResult, Chord
 
 
@@ -299,9 +300,48 @@ def fill_bass_gaps(arr: Arrangement, analysis: Optional[AnalysisResult]) -> Arra
 # --------------------------------------------------------------------------- #
 # 2b. TEXTURE — weave the parts in TIME instead of stacking them
 # --------------------------------------------------------------------------- #
+_MIN_SECTION_BARS = 8
+
+
+def _section_intensity(melody: Sequence[RoleNote], beat: float) -> dict:
+    """Local melodic density per bar, smoothed, as a ratio to the song mean.
+
+    ``analysis.sections`` cannot be used here: under the audio-chord backend
+    every bar carries a different chord label, so no run of bars ever repeats
+    and the repetition detector collapses the whole song into one giant "A"
+    (measured on Melody: 1 section / 118 bars). A published arrangement still
+    differentiates a verse from a chorus, so use the thing a listener actually
+    hears -- how busy the melody is around this bar. Chorus melody lines carry
+    more attacks than verses.
+
+    Songs shorter than ``_MIN_SECTION_BARS`` have no meaningful sections at
+    all; an empty map keeps the plain weave for short clips and unit fixtures.
+    """
+    if not melody or beat <= 0:
+        return {}
+    bar = 4.0 * beat
+    counts = Counter(int(n.onset // bar) for n in melody)
+    last = max(counts)
+    if last < _MIN_SECTION_BARS:
+        return {}
+    raw = {b: sum(counts.get(b + d, 0) for d in (-2, -1, 0, 1, 2)) / 5.0
+           for b in range(last + 1)}
+    mean = sum(raw.values()) / len(raw)
+    if mean <= 0:
+        return {}
+    return {b: v / mean for b, v in raw.items()}
+
+
 def weave_texture(arr: Arrangement, analysis: Optional[AnalysisResult],
                   harmony_per_beat: int = 1,
-                  max_per_slot: int = 1) -> Arrangement:
+                  max_per_slot: int = 1,
+                  roll: bool = True,
+                  dense_threshold: float = 1.05,
+                  dense_extra: int = 1,
+                  roll_extra: int = 2,
+                  roll_every: int = 1,
+                  roll_min_occupied: int = 2,
+                  max_notes_per_slot: int = 4) -> Arrangement:
     """Spread a block-chord arrangement into a fingerstyle texture.
 
     Why this exists
@@ -333,6 +373,25 @@ def weave_texture(arr: Arrangement, analysis: Optional[AnalysisResult],
     original two-beat sustain would (a) seal the string against the next note
     in L6's collision pass and (b) cross barlines, which is what makes
     MuseScore draw the parallel tie arcs over sustained block chords.
+
+    Two things keep the result from being TOO thin. Human GuitarSet takes
+    average 2.90 notes/beat and 1.72 notes per struck event: they mostly play
+    single lines, but roughly a third of their attacks are 3-note rolled
+    chords. So:
+
+      * Section curve -- busy bars (local melody density above the song mean)
+        keep one extra chord tone per beat. This is the verse/chorus density
+        difference, derived from the notes rather than from section letters.
+      * Roll chords -- on the downbeat of a busy bar, one more chord tone is
+        kept AT ITS ORIGINAL ONSET, together with the bass. That prints as a
+        single <chord> (a rolled chord) instead of a column of separate
+        attacks. Keeping the original onset also matters for accuracy: the
+        end-to-end eval matches (pitch, onset) against a ~135 ms window, so a
+        roll voice must never be re-timed.
+
+    Every voice still comes from the transcription: no pitch is invented, no
+    melody or bass note is touched, and ``max_notes_per_slot`` keeps a roll
+    within the four fingers a player actually has.
     """
     if analysis is None or not arr.harmony:
         return arr
@@ -373,9 +432,12 @@ def weave_texture(arr: Arrangement, analysis: Optional[AnalysisResult],
     for h in arr.harmony:
         by_beat.setdefault(int(h.onset / beat), []).append(h)
 
+    intensity = _section_intensity(arr.melody, beat)
     kept: List[RoleNote] = []
     dropped = 0
     moved = 0
+    rolls = 0
+    dense_beats = 0
     for bi, grp in sorted(by_beat.items()):
         tones = chord_tones(bi * beat + 0.001)
 
@@ -385,9 +447,48 @@ def weave_texture(arr: Arrangement, analysis: Optional[AnalysisResult],
             return (0 if h.pitch % 12 in tones else 1,
                     -h.velocity, abs(h.pitch - 64))
 
-        selected = sorted(grp, key=rank)[:harmony_per_beat]
+        bar_idx = bi // 4                     # 4/4 grid, same as _build_bars
+        dense = bool(intensity) and intensity.get(bar_idx, 0.0) >= dense_threshold
+        if dense:
+            dense_beats += 1
+        # A rolled chord goes on the downbeat together with the bass, but only
+        # where there is still a finger free for it.
+        downbeat_slot = slot_of(bi * beat)
+        # Prefer thickening a chord that is ALREADY there. Human takes have a
+        # third of their attacks stacked, averaging ~3 notes per stack; adding
+        # a voice to an existing 2-note attack raises mean_simultaneous without
+        # raising chord_ratio, whereas rolling onto a lone bass note creates a
+        # NEW stacked attack and pushes the chord ratio above the human value.
+        is_roll = (roll and dense and bi % max(1, roll_every) == 0 and
+                   occupied.get(downbeat_slot, 0) >= roll_min_occupied and
+                   occupied.get(downbeat_slot, 0) + roll_extra
+                   <= max_notes_per_slot)
+        # On a roll beat the extra voices belong IN the chord, not scattered
+        # over the off-beats. Sending dense_extra off-beat as well would split
+        # one 3-note rolled chord into a 2-note chord plus a stray single --
+        # human takes average ~3 notes per stacked event, not ~2.
+        plain = harmony_per_beat + (dense_extra if dense and not is_roll else 0)
+        budget = plain + (roll_extra if is_roll else 0)
+        selected = sorted(grp, key=rank)[:budget]
         dropped += len(grp) - len(selected)
-        for h in selected:
+        for j, h in enumerate(selected):
+            # Only a note already ON the downbeat can join the roll. Moving an
+            # off-beat note onto it would change its onset by a full eighth
+            # (270 ms here), well outside the eval's ~135 ms tolerance.
+            if (is_roll and j >= plain
+                    and slot_of(h.onset) == downbeat_slot):
+                # A roll voice keeps its original onset, so the end-to-end
+                # eval sees the same (pitch, onset) pair the transcription
+                # reported; it also prints as one <chord> with the bass.
+                s = downbeat_slot
+                if occupied.get(s, 0) >= max_notes_per_slot:
+                    dropped += 1
+                    continue
+                occupied[s] = occupied.get(s, 0) + 1
+                h.duration = min(h.duration, eighth * 0.9)
+                kept.append(h)
+                rolls += 1
+                continue
             offbeat = 2 * bi + 1
             candidates = [offbeat + d for d in
                           (0, -1, 1, 2, -2, 3, -3, 4, -4)]
@@ -419,8 +520,108 @@ def weave_texture(arr: Arrangement, analysis: Optional[AnalysisResult],
     arr.judgment_log.append(
         f"wove texture: kept {len(kept)}/{len(kept) + dropped} harmony notes "
         f"({moved} moved to off-beats, {dropped} left out for breathing room); "
-        f"melody and bass unchanged")
+        f"section curve: {dense_beats} busy beats; {rolls} rolled-chord voices "
+        f"on downbeats; melody and bass unchanged")
     return arr
+
+
+# --------------------------------------------------------------------------- #
+# 2c. LEGATO DESIGN — decide the ornaments instead of hoping for them
+# --------------------------------------------------------------------------- #
+def design_legato(placed, analysis, per_bar: int = 1) -> int:
+    """Choose which note pairs are played as ONE left-hand motion.
+
+    ``technique.infer_techniques`` only inspects what the arrangement happened
+    to leave behind. Weaving shortened every chord tone to 0.9 of an eighth so
+    no two notes ever touched, which killed 473 of the 1227 same-string pairs
+    on Melody and dropped the printed techniques from 107 to 47. That is an
+    arrangement decision, not an inference problem: a published arrangement
+    *places* a hammer-on where it wants one.
+
+    This runs after L6 (a legato is a property of one string's timeline, so the
+    string/fret must already be known) and decides a small, deliberate number
+    of pairs per bar. The chosen first note is lengthened so it rings exactly
+    until the second begins -- the string never stops sounding. The SYMBOL is
+    still written by ``technique.infer_techniques``, which is the single place
+    that knows whether a touching pair is a hammer, a pull or a slide; L5
+    decides WHERE, not WHAT. No note is added, no pitch or onset moves, so the
+    end-to-end accuracy score is untouched.
+
+    Returns the number of designed pairs.
+    """
+    if not placed or per_bar <= 0:
+        return 0
+    tempo = float(getattr(analysis, "tempo", 0) or 0) or 120.0
+    beat = 60.0 / tempo
+    eighth = beat / 2.0
+    bar = 4.0 * beat
+
+    by_string = {}
+    for p in sorted(placed, key=lambda n: (n.onset, n.pitch)):
+        by_string.setdefault(p.string, []).append(p)
+
+    candidates = []
+    for seq in by_string.values():
+        for a, b in zip(seq, seq[1:]):
+            dt = b.onset - a.onset
+            if dt <= 1e-6 or dt > beat + 1e-6:
+                continue                       # two separate plucks
+            gap = b.onset - (a.onset + a.duration)
+            # Skip pairs that ALREADY touch: infer_techniques marks those on
+            # its own, and spending a bar's budget on them would leave the
+            # genuinely gapped pairs (the ones weaving created with its 0.9
+            # duration) untouched -- measured: 37 "designed" pairs, only 10
+            # durations changed, technique count did not move at all.
+            if gap < 0.01 or gap > beat + 1e-6:
+                continue                       # touching, overlapping, or too far
+            step = b.fret - a.fret
+            # L5 is allowed to DESIGN a 2-fret hammer/pull (5h7 is one of the
+            # most common ornaments in published fingerstyle charts), which
+            # the conservative post-hoc inference deliberately refuses -- it
+            # cannot tell a designed ornament from an ordinary fingering move.
+            # Here the per-bar budget is what keeps such symbols rare.
+            if 1 <= abs(step) <= 2:
+                kind = "hammer" if step > 0 else "pull"
+            elif (3 <= abs(step) <= 5 and a.fret > 0 and b.fret > 0
+                  and a.duration <= eighth + 1e-6):
+                kind = "slide"
+            else:
+                continue                       # a fingering change, not a legato
+            # Prefer the accompaniment -> melody handoff the weave created;
+            # that is where a real player uses a hammer/pull/slide.
+            weave_bonus = 0 if "harmony" in (a.role, b.role) else 1
+            candidates.append((int(a.onset // bar), weave_bonus,
+                               gap, dt, a, b, kind))
+
+    used = Counter()
+    marked = 0
+    for bar_idx, _bonus, _gap, _dt, a, b, kind in sorted(
+            candidates, key=lambda c: (c[0], c[1], c[2], c[3])):
+        if used[bar_idx] >= per_bar:
+            continue
+        a.duration = b.onset - a.onset          # make the pair TOUCH
+        # L5 writes the symbol itself: it DECIDED this pair is an ornament,
+        # including the 2-fret steps that infer_techniques refuses to guess.
+        # infer_techniques still runs afterwards for the naturally touching
+        # pairs, and skips anything already marked (see below).
+        if kind == "slide":
+            if a.technique is None:
+                a.technique = Technique()
+            a.technique.slide = b.fret
+        else:
+            if b.technique is None:
+                b.technique = Technique()
+            if kind == "hammer":
+                b.technique.hammer = True
+            else:
+                b.technique.pull_off = True
+        used[bar_idx] += 1
+        marked += 1
+    design_legato.last_count = marked
+    return marked
+
+
+design_legato.last_count = 0
 
 
 # --------------------------------------------------------------------------- #

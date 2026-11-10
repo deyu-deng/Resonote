@@ -140,24 +140,25 @@ def test_right_hand_fingering_uses_the_standard_pluck_element():
     assert root.find(".//technical/right-hand") is None
 
 
-def test_left_hand_fingering_is_sparse():
-    """One printed digit per two beats, not one per note."""
+def test_printed_tabs_do_not_show_left_hand_fingering():
+    """Published fingerstyle charts leave 1-4 off the page: the fret numbers
+    already say where the fretting hand goes. `print_fingering=True` keeps the
+    ability available (GP5 always carries the full fingering)."""
     placed = [_p(i * 0.25, 5, finger=1) for i in range(16)]
-    root = _root(placed, tempo=120.0)
+    assert _root(placed, tempo=120.0).findall(".//fingering") == []
+    root = _root(placed, tempo=120.0, print_fingering=True)
     digits = root.findall(".//fingering")
     assert 0 < len(digits) <= 4, f"{len(digits)} digits over 16 notes"
 
 
 def test_right_hand_letters_do_not_stack_over_every_chord():
     """<pluck> is now a REAL element, which means 2033 p/i/m/a letters used
-    to appear on the four-page score, three or four deep over each chord.
-    They share the left hand's sampling points."""
+    to appear on the four-page score, three or four deep over each chord."""
     placed = [_p(i * 0.25, 5, finger=1, pluck="i") for i in range(16)]
     root = _root(placed, tempo=120.0)
     plucks = root.findall(".//pluck")
-    digits = root.findall(".//fingering")
     assert 0 < len(plucks) <= 4, f"{len(plucks)} pluck letters over 16 notes"
-    assert len(plucks) == len(digits)
+    assert root.findall(".//fingering") == []
 
 
 def test_a_note_with_no_pluck_prints_no_pluck():
@@ -226,6 +227,65 @@ def test_a_no_chord_segment_is_skipped():
                               start=0.0, end=2.0, confidence=0.0)]
     root = _root([_p(0.0, 0)], tempo=120.0, chords=chords)
     assert root.findall(".//harmony") == []
+
+
+# --------------------------------------------------------------------------- #
+# 5. staff + tab: the published fingerstyle layout
+# --------------------------------------------------------------------------- #
+
+def _staffed():
+    # A melody note, a bass note and a chord tone: three voices, so the
+    # <backup> bookkeeping has real work to do.
+    return [_p(0.0, 0, string=1, finger=1, pluck="i"),
+            _p(0.0, 3, string=6, finger=3, pluck="p"),
+            _p(0.5, 5, string=2, finger=1, pluck="m")]
+
+
+def test_two_staves_are_two_full_passes_with_a_backup():
+    root = _root(_staffed(), tempo=120.0, staves=2)
+    real = [n for n in root.findall(".//note") if n.find("rest") is None]
+    staves = [n.findtext("staff") for n in real]
+    assert staves == sorted(staves), "staff 1 pass must come before staff 2"
+    assert set(staves) == {"1", "2"}
+    assert all(len(n.findall("staff")) == 1 for n in real)
+    assert len(root.findall(".//backup")) >= 1
+
+
+def test_only_the_tab_staff_carries_fret_string_and_pluck():
+    root = _root(_staffed(), tempo=120.0, staves=2)
+    for n in root.findall(".//note"):
+        if n.find("rest") is not None:
+            continue
+        on_tab = n.findtext("staff") == "2"
+        assert (n.find(".//technical/fret") is not None) == on_tab
+        if n.find(".//technical/pluck") is not None:
+            assert on_tab, "p/i/m/a belongs on the TAB, not the staff"
+    assert root.findall(".//fingering") == []       # printed charts omit 1-4
+
+
+def test_two_staves_keep_voice_ids_apart_and_one_stem_per_voice():
+    root = _root(_staffed(), tempo=120.0, staves=2)
+    voices = {n.findtext("voice") for n in root.findall(".//note")}
+    assert "1" in voices and any(int(v) > 100 for v in voices if v.isdigit())
+    stems = {(n.findtext("voice"), n.findtext("stem"))
+             for n in root.findall(".//note") if n.find("stem") is not None}
+    assert all(s in ("up", "down") for _, s in stems)
+
+
+def test_chord_names_and_tempo_belong_to_the_five_line_staff():
+    chords = [SimpleNamespace(label="Am", root=9, quality="m",
+                              start=0.0, end=2.0, confidence=1.0)]
+    root = _root(_staffed(), tempo=120.0, staves=2, chords=chords)
+    assert root.find(".//harmony/staff").text == "1"
+    assert root.find(".//direction/staff").text == "1"
+
+
+def test_tab_only_layout_is_unchanged_by_the_two_staff_work():
+    root = _root(_staffed(), tempo=120.0)
+    assert root.find(".//attributes/staves") is None
+    assert all(n.find("staff") is None for n in root.findall(".//note"))
+    assert len(root.findall(".//fret")) == 3
+    assert len(root.findall(".//backup")) <= 2      # one per extra voice
 
 
 if __name__ == "__main__":
