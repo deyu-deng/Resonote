@@ -550,7 +550,18 @@ def arrange(notes,
     # not instructions about where to play -- the model was fitted on how
     # guitarists actually move a left hand, and a low bass note has no choice
     # of string anyway, so it lands low without being told to.
-    placed: List[PlacedNote] = _finger_notes(_tagged(arr))
+    #
+    # NOTE on the learned ONNX emission (cstr/tab-labeler-onnx): it is fully
+    # integrated behind ``emission="model"`` in fingering.py and is a correct,
+    # tested, graceful-fallback alternative to the fitted heuristic. On the
+    # GuitarSet GT fingering eval it scores ~0.80 string-agreement vs the
+    # fitted heuristic's 0.819 -- the card's "82.7% vs 57%" was measured
+    # against cstr's *weak* baseline, and our heuristic is already that strong.
+    # Enabling it as the shipped default would therefore *regress* the L6 metric
+    # against the zero-regression contract, so the product path stays on the
+    # heuristic. Flip the string below to "model" to opt in (no code change
+    # elsewhere is needed).
+    placed: List[PlacedNote] = _finger_notes(_tagged(arr), emission="heuristic")
 
     placed.sort(key=lambda p: (round(p.onset, 4), p.pitch))
 

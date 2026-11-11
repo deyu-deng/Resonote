@@ -62,6 +62,87 @@ RELAX_OUT = 8.0
 # beyond this many assignments a simultaneous group is placed greedily
 MAX_COMBOS = 4096
 
+# --------------------------------------------------------------------------- #
+# learned emission (optional, CC BY 4.0) -- cstr/tab-labeler-onnx
+# --------------------------------------------------------------------------- #
+# A tiny CNN that SCORES candidate (string, fret) placements from a *symbolic*
+# context (MIDI pitch-presence, no audio). It only replaces the emission term;
+# the same hand-position Viterbi keeps its transition cost and (soft) span cap
+# as the arbiter, so nothing unplayable is produced. Shipped v2: 82.7% per-note
+# (string,fret) agreement vs held-out human on GuitarSet; layered with a span
+# penalty (~0.5) the same weights reach 84.0%. String index 0 = high e ... 5 =
+# low E, matching our OPEN[] order. Missing model or onnxruntime -> heuristic.
+import os as _os
+_TABLABELER_DEFAULT = _os.path.normpath(_os.path.join(
+    _os.path.dirname(_os.path.abspath(__file__)), "fixtures", "onnx",
+    "tab-labeler.onnx"))
+_TABLABELER_SPANREG = _os.path.normpath(_os.path.join(
+    _os.path.dirname(_os.path.abspath(__file__)), "fixtures", "onnx",
+    "tab-labeler-v3c-egset-spanreg.onnx"))
+_SPAN_PEN = 0.5              # modelSpanCost from the tab-labeler README sweep
+_MODEL_SESSION = None
+_MODEL_PATH = None
+
+
+def _load_session(path=None):
+    """Lazily load the ONNX session; returns None if unavailable."""
+    global _MODEL_SESSION, _MODEL_PATH
+    p = _os.path.normpath(path) if path else _TABLABELER_DEFAULT
+    if _MODEL_SESSION is not None and _MODEL_PATH == p:
+        return _MODEL_SESSION
+    if not _os.path.exists(p):
+        return None
+    try:
+        import onnxruntime as ort
+    except Exception:
+        return None
+    _MODEL_SESSION = ort.InferenceSession(p)
+    _MODEL_PATH = p
+    return _MODEL_SESSION
+
+
+def _emit_logp_notes(notes, groups, session=None):
+    """Per-note [6,21] LogSoftmax from the learned scorer, in input order.
+
+    The model consumes a *sequence of note-columns*: each column is the
+    multi-hot pitch-presence (MIDI 40..88, 49 bins) of one *event* -- a group
+    of simultaneously sounding notes -- and the 9-column window is centred on
+    the target note's event. So a chord lands in a single column (several 1s),
+    never smeared across neighbours; that is the representation the scorer was
+    trained on. It answers, per string, a LogSoftmax over {silent, fret 0..19}.
+    ``groups`` is exactly the event list (from ``_groups``); note ``i`` belongs
+    to ``note_event[i]``. Returns one (6,21) array per input note, or None if
+    the model is unavailable.
+    """
+    sess = session or _load_session()
+    if sess is None:
+        return None
+    n = len(notes)
+    # multi-hot pitch-presence per event column (49 bins, MIDI 40..88)
+    event_cols = []
+    for grp in groups:
+        col = np.zeros(49, dtype=np.float32)
+        for idx in grp:
+            b = _fold(int(notes[idx].pitch)) - 40
+            if 0 <= b < 49:
+                col[b] = 1.0
+        event_cols.append(col)
+    G = len(event_cols)
+    note_event = [0] * n
+    for g, grp in enumerate(groups):
+        for idx in grp:
+            note_event[idx] = g
+    X = np.zeros((n, 49, 9, 1), dtype=np.float32)
+    for i in range(n):
+        g = note_event[i]
+        for j in range(-4, 5):
+            e = g + j
+            if 0 <= e < G:
+                X[i, :, j + 4, 0] = event_cols[e]
+    Y = sess.run(None, {sess.get_inputs()[0].name: X})[0]
+    return [Y[i] for i in range(n)]
+
+
 # Feature names in weight order. Kept beside the decoder so the two cannot
 # drift apart; ``train_fingering.py`` prints the fitted vector against these.
 FEATURES = [
@@ -430,7 +511,130 @@ def _chord_step(pitches: List[int], w: Sequence[float],
     return _Step(emit, alloc, min(pitches))
 
 
-def _build_steps(notes, groups, w, forced=None) -> List[_Step]:
+def _alloc_for(pitch, valid):
+    alloc = [None] * N_STATE
+    for si in valid:
+        s = si % N_STR + 1
+        alloc[si] = ((s, pitch - int(OPEN[s - 1])),)
+    return alloc
+
+
+def _logp_cost(logp, s, f, p, soft_span):
+    """Emission cost for one note's (s, f) under the learned scorer."""
+    c = -float(logp[s - 1][f + 1])
+    if soft_span and f != 0 and not (p + 1 <= f <= p + 5):
+        c += _SPAN_PEN * max(0, (p + 1) - f, f - (p + 5))
+    return c
+
+
+def _single_step_logp(pitch, logp_6x21, only=None, soft_span=False) -> _Step:
+    emit = np.full(N_STATE, INF, dtype=np.float64)
+    valid = []
+    for si in range(N_STATE):
+        s = si % N_STR + 1
+        f = pitch - int(OPEN[s - 1])
+        if not (0 <= f <= MAX_FRET):
+            continue
+        p = si // N_STR
+        if f == 0 or (p + 1 <= f <= p + 5) or soft_span:
+            emit[si] = _logp_cost(logp_6x21, s, f, p, soft_span)
+            valid.append(si)
+    return _Step(emit, _alloc_for(pitch, valid), pitch,
+                 np.array(valid, dtype=np.int32))
+
+
+def _chord_step_logp(pitches, logps, only=None, soft_span=False,
+                     relax=False) -> _Step:
+    import itertools
+    cands = [[(s + 1, p - int(OPEN[s])) for s in range(N_STR)
+              if 0 <= p - int(OPEN[s]) <= MAX_FRET] for p in pitches]
+    if only is not None:
+        cands = [[(int(only[i]), pitches[i] - int(OPEN[int(only[i]) - 1]))]
+                 for i in range(len(pitches))]
+    emit = np.full(N_STATE, INF, dtype=np.float64)
+    alloc = [None] * N_STATE
+    n_combo = 1
+    for c in cands:
+        n_combo *= max(1, len(c))
+    passes = (True, False) if relax else (True,)
+    if n_combo > MAX_COMBOS:
+        for distinct in passes:
+            for p in range(N_POS):
+                used, combo, total = set(), [], 0.0
+                for idx, c in enumerate(cands):
+                    pick = None
+                    for s, f in c:
+                        if distinct and s in used:
+                            continue
+                        if f != 0 and not (p + 1 <= f <= p + 5) \
+                                and not (soft_span or relax):
+                            continue
+                        cost = _logp_cost(logps[idx], s, f, p, soft_span)
+                        if pick is None or cost < pick[0]:
+                            pick = (cost, (s, f))
+                    if pick is None:
+                        combo = None
+                        break
+                    used.add(pick[1][0])
+                    combo.append(pick[1])
+                    total += pick[0]
+                if combo:
+                    si = p * N_STR + (max(c[0] for c in combo) - 1)
+                    if total < emit[si]:
+                        emit[si] = total
+                        alloc[si] = tuple(combo)
+            if np.any(emit < INF):
+                break
+        return _Step(emit, alloc, min(pitches))
+    for distinct in passes:
+        for combo in itertools.product(*cands):
+            if distinct and len({c[0] for c in combo}) != len(combo):
+                continue
+            rep = max(c[0] for c in combo)
+            for p in range(N_POS):
+                total = 0.0
+                ok = True
+                for idx, (s, f) in enumerate(combo):
+                    if not (soft_span or relax) and f != 0 \
+                            and not (p + 1 <= f <= p + 5):
+                        ok = False
+                        break
+                    total += _logp_cost(logps[idx], s, f, p, soft_span)
+                if not ok:
+                    continue
+                si = p * N_STR + (rep - 1)
+                if total < emit[si]:
+                    emit[si] = total
+                    alloc[si] = tuple(combo)
+        if np.any(emit < INF):
+            break
+    return _Step(emit, alloc, min(pitches))
+
+
+def _build_steps_model(notes, groups, emit_logp, forced=None,
+                      soft_span=False) -> List[_Step]:
+    steps: List[_Step] = []
+    for gi, grp in enumerate(groups):
+        pitches = [_fold(int(notes[i].pitch)) for i in grp]
+        only = forced[gi] if forced is not None else None
+        if len(pitches) == 1:
+            i0 = grp[0]
+            steps.append(_single_step_logp(pitches[0], emit_logp[i0],
+                                          only[0] if only else None, soft_span))
+            continue
+        step = _chord_step_logp(pitches, [emit_logp[i] for i in grp],
+                               only, soft_span)
+        if len(step.valid) == 0:
+            step = _chord_step_logp(pitches, [emit_logp[i] for i in grp],
+                                   only, soft_span, relax=True)
+        steps.append(step)
+    return steps
+
+
+def _build_steps(notes, groups, w, forced=None, emit_logp=None,
+                 soft_span=False) -> List[_Step]:
+    if emit_logp is not None:
+        return _build_steps_model(notes, groups, emit_logp, forced, soft_span)
     table = _emit_costs(w)
     steps: List[_Step] = []
     for gi, grp in enumerate(groups):
@@ -451,7 +655,8 @@ def _build_steps(notes, groups, w, forced=None) -> List[_Step]:
     return steps
 
 
-def decode_states(notes: Sequence, w: Sequence[float], forced=None
+def decode_states(notes: Sequence, w: Sequence[float], forced=None,
+                  emit_logp=None, soft_span=False
                   ) -> Tuple[List[int], List[List[int]], List[_Step]]:
     """Viterbi. Returns the state path alongside the steps it came from.
 
@@ -463,7 +668,7 @@ def decode_states(notes: Sequence, w: Sequence[float], forced=None
         return [], [], []
     w = np.asarray(w, dtype=np.float64)
     groups = _groups(notes)
-    steps = _build_steps(notes, groups, w, forced)
+    steps = _build_steps(notes, groups, w, forced, emit_logp, soft_span)
 
     n = len(steps)
     g = _geo()
@@ -519,7 +724,7 @@ def _fallback(pitch: int) -> Tuple[Tuple[int, int], ...]:
     return (best,)
 
 
-def _fix_sounding(notes, groups, steps, path, w) -> List[tuple]:
+def _fix_sounding(notes, groups, steps, path, w, soft_span=False) -> List[tuple]:
     """Move notes off strings that are still sounding.
 
     The Viterbi cannot do this on its own. Whether a string is free at some
@@ -548,7 +753,7 @@ def _fix_sounding(notes, groups, steps, path, w) -> List[tuple]:
                     f2 = pitch - int(OPEN[s2 - 1])
                     if not (0 <= f2 <= MAX_FRET):
                         continue
-                    if f2 != 0 and not (p + 1 <= f2 <= p + 5):
+                    if f2 != 0 and not (p + 1 <= f2 <= p + 5) and not soft_span:
                         continue
                     cost = _note_cost(w, s2, f2, p)
                     if best is None or cost < best[0]:
@@ -563,10 +768,10 @@ def _fix_sounding(notes, groups, steps, path, w) -> List[tuple]:
     return chosen_all
 
 
-def placements(notes, path, groups, steps, w) -> List[Tuple[int, int]]:
+def placements(notes, path, groups, steps, w, soft_span=False) -> List[Tuple[int, int]]:
     """Turn a state path back into one (string, fret) per input note."""
     out: List[Optional[Tuple[int, int]]] = [None] * len(notes)
-    chosen = _fix_sounding(notes, groups, steps, path, w)
+    chosen = _fix_sounding(notes, groups, steps, path, w, soft_span)
     for gi, grp in enumerate(groups):
         for slot, ni in enumerate(grp):
             s, f = chosen[gi][slot] if slot < len(chosen[gi]) else chosen[gi][-1]
@@ -574,13 +779,31 @@ def placements(notes, path, groups, steps, w) -> List[Tuple[int, int]]:
     return out
 
 
-def decode(notes: Sequence, w: Sequence[float],
-           forced=None) -> List[Tuple[int, int]]:
-    """Finger ``notes``: one (string, fret) per note, in input order."""
+def decode(notes: Sequence, w=None, forced=None, emission="heuristic",
+           soft_span=False
+           ) -> List[Tuple[int, int]]:
+    """Finger ``notes``: one (string, fret) per note, in input order.
+
+    ``emission`` picks the per-note cost source: ``"heuristic"`` (default,
+    zero-regression) uses the fitted weight vector; ``"model"`` uses the
+    learned cstr/tab-labeler ONNX scorer and falls back to the heuristic if the
+    model or onnxruntime is missing. ``w`` still drives the Viterbi transition
+    in both modes. ``soft_span`` lets a note fall outside the hand-position
+    window (a penalty instead of a hard exclusion) -- used with the model to
+    recover the compactness the scorer trades away.
+    """
     if not notes:
         return []
-    path, groups, steps = decode_states(notes, w, forced)
-    return placements(notes, path, groups, steps, w)
+    w = DEFAULT_WEIGHTS if w is None else np.asarray(w, dtype=np.float64)
+    if emission == "model":
+        groups = _groups(notes)
+        emit_logp = _emit_logp_notes(notes, groups)
+        if emit_logp is None:
+            emission = "heuristic"
+    else:
+        emit_logp = None
+    path, groups, steps = decode_states(notes, w, forced, emit_logp, soft_span)
+    return placements(notes, path, groups, steps, w, soft_span)
 
 
 # --------------------------------------------------------------------------- #
@@ -609,7 +832,8 @@ PLUCK = {6: "p", 5: "p", 4: "i", 3: "i", 2: "m", 1: "a"}
 
 
 def finger(notes: Sequence, weights: Optional[Sequence[float]] = None,
-           role: str = "melody") -> List[PlacedNote]:
+           role: str = "melody", emission="heuristic",
+           soft_span=False) -> List[PlacedNote]:
     """Finger every note in ``notes``.
 
     Roles come from L5 and are carried through untouched: *what* is played is
@@ -621,7 +845,7 @@ def finger(notes: Sequence, weights: Optional[Sequence[float]] = None,
     if not notes:
         return []
     w = DEFAULT_WEIGHTS if weights is None else weights
-    pos = decode(notes, w)
+    pos = decode(notes, w, emission=emission, soft_span=soft_span)
     placed = []
     for n, (s, f) in zip(notes, pos):
         placed.append(PlacedNote(

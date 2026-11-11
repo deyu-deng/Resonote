@@ -1,4 +1,9 @@
 {
+  "split": "test",
+  "excerpts": 120,
+  "emission": "heuristic",
+  "string_agreement": 0.8194,
+  "fingering_agreement": 0.8194,
   "features": [
     "open",
     "fret",
@@ -39,8 +44,5 @@
     -0.1019,
     -0.0402
   ],
-  "split": "test",
-  "excerpts": 120,
-  "string_agreement": 0.8194,
   "note": "the vector fingering.DEFAULT_WEIGHTS ships, scored on the split named here; written by eval_fingering.py --record, not by training"
 }
