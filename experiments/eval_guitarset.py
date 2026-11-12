@@ -40,6 +40,7 @@ import json
 import os
 import statistics
 import sys
+from typing import Optional
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -248,6 +249,11 @@ def score_file(gt, placed, tempo_pred, analysis=None):
             "string_agreement": round(str_ok / len(fing), 4) if fing else None,
             "fret_agreement": round(fret_ok / len(fing), 4) if fing else None,
             "fingering_agreement": round(both_ok / len(fing), 4) if fing else None,
+            # A ratio over the matched pool can FALL while the product gets
+            # better: a finer beat grid matches more notes (bigger pool), and
+            # the newly matched ones are the hard ones. Always report the
+            # absolute count too, or an improvement reads as a regression.
+            "fingering_correct": both_ok,
         }
 
     out["tempo_gt"] = round(gt["tempo"], 1)
@@ -284,17 +290,22 @@ def score_chords(gt_chords, pred_chords):
 # runner
 # --------------------------------------------------------------------------- #
 
-def run_one(name: str, no_separate: bool = True, amt: str = "auto") -> dict:
+def run_one(name: str, no_separate: bool = True, amt: str = "auto",
+            subdivision: int = 4, notes_cache: Optional[str] = None) -> dict:
     from pipeline import run
     gt = load_ground_truth(name)
     audio = os.path.join(FIX, "audio", name + "_mic.wav")
     if not os.path.exists(audio):
         raise SystemExit(f"no audio for {name}; expected {audio}")
 
-    res = run(audio, no_separate=no_separate, gp5_path=None, amt=amt)
+    # notes_cache lets an A/B reuse ONE transcription, so subdivision is the
+    # only variable between the two runs (L3 backends are not bit-stable).
+    res = run(audio, no_separate=no_separate, gp5_path=None, amt=amt,
+              subdivision=subdivision, notes_cache=notes_cache)
     s = score_file(gt, res.placed, res.tempo)
     s["name"] = name
     s["amt"] = amt
+    s["subdivision"] = subdivision
     s["chord_agreement"] = score_chords(gt["chords"], res.analysis.chords)
     s["beats_gt"] = len(gt["beats"])
     s["beats_pred"] = len(res.analysis.beats)
@@ -310,6 +321,13 @@ def main():
     ap.add_argument("--separate", action="store_true",
                     help="run demucs (default: off -- these are solo guitar "
                          "recordings, there is no vocal/bass stem to find)")
+    ap.add_argument("--subdivision", type=int, default=4,
+                    help="beat-grid resolution for L4.5/L7 (2=eighth, "
+                         "4=sixteenth, the shipped default). A/B knob -- "
+                         "see pipeline.run docstring")
+    ap.add_argument("--notes-cache", default=None,
+                    help="reuse one transcription across A/B runs so "
+                         "subdivision is the only variable")
     a = ap.parse_args()
 
     names = a.names or sorted({
@@ -319,7 +337,9 @@ def main():
     rows = []
     for n in names:
         print(f"[eval] {n} ...", flush=True)
-        rows.append(run_one(n, no_separate=not a.separate, amt=a.amt))
+        rows.append(run_one(n, no_separate=not a.separate, amt=a.amt,
+                            subdivision=a.subdivision,
+                            notes_cache=a.notes_cache))
 
     def cell(r, tag, key):
         v = r.get(tag, {}).get(key)
@@ -335,6 +355,7 @@ def main():
             ("str%", ("overall", "string_agreement")),
             ("fret%", ("overall", "fret_agreement")),
             ("finger%", ("overall", "fingering_agreement")),
+            ("fCorr", ("overall", "fingering_correct")),
             ("chord%", "chord_agreement"),
             ("bpmGT", "tempo_gt"), ("bpmPred", "tempo_pred")]
 

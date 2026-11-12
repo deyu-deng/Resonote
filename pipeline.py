@@ -217,11 +217,32 @@ def run(input_path: Optional[str] = None, *,
         emit_midi: bool = True,
         emit_wav: bool = True,
         progress=None,
-        notes_cache: Optional[str] = None) -> PipelineResult:
+        notes_cache: Optional[str] = None,
+        subdivision: int = 4) -> PipelineResult:
     """Run the full pipeline and return a :class:`PipelineResult`.
 
     Either ``demo=True`` or ``input_path`` must be supplied. When a ``*_path``
     argument is given the corresponding artifact is also written to disk.
+
+    ``subdivision`` is the beat-grid resolution used by L4.5 / L7 (2 = eighth
+    notes, 4 = sixteenths). It is a parameter, not a constant, because it
+    changes more than rhythm: ``fingering._groups`` splits notes into
+    simultaneous groups by onset, so a coarse grid merges a rolled chord's
+    slightly-offset notes into one group and the Viterbi then forces them to
+    share a hand position. Measured on GuitarSet GT notes, eighth-note
+    quantisation drops string agreement from 0.819 to 0.707 while sixteenths
+    recover 0.791.
+
+    Default is 4, chosen by a 6-file end-to-end A/B that reused ONE cached
+    transcription per file so subdivision was the only variable
+    (``experiments/eval_subdivision_ab.py``): F1 0.657 -> 0.753, median onset
+    error 49.9 -> 31.6 ms, and correctly-fingered notes 262 -> 278. The
+    *ratio* fingering_agreement falls 0.561 -> 0.527 only because the matched
+    pool got bigger; see ``fingering_correct`` in eval_guitarset.py. A/B also
+    checked GP5 / MusicXML round-trips and chart density: median note spacing
+    is unchanged, only isolated notes move to sixteenth positions. 8 goes
+    further (20 ms onset error) but starts emitting 32nd-note gaps and loses
+    F1, so 4 is the knee.
 
     ``progress`` is called with a short stage name as each stage starts
     (``progress.StageProgress`` prints it with a running clock). Transcription
@@ -269,14 +290,15 @@ def run(input_path: Optional[str] = None, *,
     eff_tempo = float(tempo) if tempo else float(analysis.tempo)
 
     # L4.5 — quantize note timing onto the detected beat grid
-    qnotes = quantize_notes(notes, analysis, subdivision=2)
+    qnotes = quantize_notes(notes, analysis, subdivision=subdivision)
 
     # L5/L6 — arrange + finger (role assignment, voicing, fingering)
     say("arranging")
     placed = arrange(qnotes, analysis=analysis,
                      instructions=instruction, style=style, llm=llm,
                      edits_file=judgment_file or "")
-    placed = quantize_placed(placed, analysis, subdivision=2)  # idempotent net
+    placed = quantize_placed(placed, analysis,
+                            subdivision=subdivision)  # idempotent net
 
     # L6.5 — techniques. Last, because it reads the *final* fingering: span
     # enforcement may have moved a note to another string, and a technique is

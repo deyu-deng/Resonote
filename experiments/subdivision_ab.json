@@ -1,0 +1,309 @@
+{
+  "_comment": "A/B of L4.5 beat-grid subdivision. Each fixture uses ONE cached transcription (runs/cache/ab_<name>.notes.json) for every subdivision, so subdivision is the only variable. Reproduce: python experiments/eval_subdivision_ab.py --subdivisions 2 4 8",
+  "protocol": {
+    "backend": "muscriptor-medium",
+    "no_separate": true,
+    "files": 6,
+    "onset_tolerance": "max(50ms, half an eighth at GROUND-TRUTH tempo)",
+    "why": "fingering._groups splits simultaneous notes by onset; grid resolution changes what L6 sees"
+  },
+  "summary": {
+    "2": {
+      "mean_f1": 0.657,
+      "mean_f1_excl_halfspeed": 0.6957,
+      "mean_fingering_agreement": 0.5611,
+      "mean_onset_err_ms": 49.9,
+      "total_fingering_correct": 262,
+      "total_fingering_correct_excl_halfspeed": 238,
+      "mean_chord_agreement": 0.2618
+    },
+    "4": {
+      "mean_f1": 0.7534,
+      "mean_f1_excl_halfspeed": 0.7401,
+      "mean_fingering_agreement": 0.527,
+      "mean_onset_err_ms": 31.6,
+      "total_fingering_correct": 278,
+      "total_fingering_correct_excl_halfspeed": 248,
+      "mean_chord_agreement": 0.2618
+    },
+    "8": {
+      "mean_f1": 0.7494,
+      "mean_f1_excl_halfspeed": 0.741,
+      "mean_fingering_agreement": 0.5262,
+      "mean_onset_err_ms": 20.2,
+      "total_fingering_correct": 279,
+      "total_fingering_correct_excl_halfspeed": 249,
+      "mean_chord_agreement": 0.2618
+    }
+  },
+  "per_file": [
+    {
+      "name": "00_BN1-129-Eb_solo",
+      "subdivision": 2,
+      "f1": 0.7432,
+      "matched": 55,
+      "fingering_agreement": 0.6909,
+      "fingering_correct": 38,
+      "onset_err_ms": 53.8,
+      "chord_agreement": 0.1556
+    },
+    {
+      "name": "00_BN1-129-Eb_solo",
+      "subdivision": 4,
+      "f1": 0.8188,
+      "matched": 61,
+      "fingering_agreement": 0.7541,
+      "fingering_correct": 46,
+      "onset_err_ms": 34.6,
+      "chord_agreement": 0.1556
+    },
+    {
+      "name": "00_BN1-129-Eb_solo",
+      "subdivision": 8,
+      "f1": 0.8219,
+      "matched": 60,
+      "fingering_agreement": 0.7333,
+      "fingering_correct": 44,
+      "onset_err_ms": 19.0,
+      "chord_agreement": 0.1556
+    },
+    {
+      "name": "03_BN1-129-Eb_comp",
+      "subdivision": 2,
+      "f1": 0.8146,
+      "matched": 134,
+      "fingering_agreement": 0.6642,
+      "fingering_correct": 89,
+      "onset_err_ms": 39.1,
+      "chord_agreement": 0.8444
+    },
+    {
+      "name": "03_BN1-129-Eb_comp",
+      "subdivision": 4,
+      "f1": 0.8563,
+      "matched": 140,
+      "fingering_agreement": 0.6786,
+      "fingering_correct": 95,
+      "onset_err_ms": 22.0,
+      "chord_agreement": 0.8444
+    },
+    {
+      "name": "03_BN1-129-Eb_comp",
+      "subdivision": 8,
+      "f1": 0.8528,
+      "matched": 139,
+      "fingering_agreement": 0.6691,
+      "fingering_correct": 93,
+      "onset_err_ms": 17.2,
+      "chord_agreement": 0.8444
+    },
+    {
+      "name": "03_Funk1-97-C_solo",
+      "subdivision": 2,
+      "f1": 0.7944,
+      "matched": 85,
+      "fingering_agreement": 0.6588,
+      "fingering_correct": 56,
+      "onset_err_ms": 68.9,
+      "chord_agreement": 0.0
+    },
+    {
+      "name": "03_Funk1-97-C_solo",
+      "subdivision": 4,
+      "f1": 0.8224,
+      "matched": 88,
+      "fingering_agreement": 0.4659,
+      "fingering_correct": 41,
+      "onset_err_ms": 47.3,
+      "chord_agreement": 0.0
+    },
+    {
+      "name": "03_Funk1-97-C_solo",
+      "subdivision": 8,
+      "f1": 0.8224,
+      "matched": 88,
+      "fingering_agreement": 0.4545,
+      "fingering_correct": 40,
+      "onset_err_ms": 23.3,
+      "chord_agreement": 0.0
+    },
+    {
+      "name": "03_Rock2-142-D_comp",
+      "subdivision": 2,
+      "f1": 0.4677,
+      "matched": 116,
+      "fingering_agreement": 0.3621,
+      "fingering_correct": 42,
+      "onset_err_ms": 63.5,
+      "chord_agreement": 0.5091
+    },
+    {
+      "name": "03_Rock2-142-D_comp",
+      "subdivision": 4,
+      "f1": 0.4836,
+      "matched": 118,
+      "fingering_agreement": 0.3814,
+      "fingering_correct": 45,
+      "onset_err_ms": 32.6,
+      "chord_agreement": 0.5091
+    },
+    {
+      "name": "03_Rock2-142-D_comp",
+      "subdivision": 8,
+      "f1": 0.4928,
+      "matched": 120,
+      "fingering_agreement": 0.45,
+      "fingering_correct": 54,
+      "onset_err_ms": 20.2,
+      "chord_agreement": 0.5091
+    },
+    {
+      "name": "04_Jazz1-200-B_solo",
+      "subdivision": 2,
+      "f1": 0.4638,
+      "matched": 32,
+      "fingering_agreement": 0.75,
+      "fingering_correct": 24,
+      "onset_err_ms": 19.9,
+      "chord_agreement": 0.0
+    },
+    {
+      "name": "04_Jazz1-200-B_solo",
+      "subdivision": 4,
+      "f1": 0.8201,
+      "matched": 57,
+      "fingering_agreement": 0.5263,
+      "fingering_correct": 30,
+      "onset_err_ms": 24.7,
+      "chord_agreement": 0.0
+    },
+    {
+      "name": "04_Jazz1-200-B_solo",
+      "subdivision": 8,
+      "f1": 0.7914,
+      "matched": 55,
+      "fingering_agreement": 0.5455,
+      "fingering_correct": 30,
+      "onset_err_ms": 25.4,
+      "chord_agreement": 0.0
+    },
+    {
+      "name": "05_BN3-119-G_solo",
+      "subdivision": 2,
+      "f1": 0.6585,
+      "matched": 54,
+      "fingering_agreement": 0.2407,
+      "fingering_correct": 13,
+      "onset_err_ms": 54.3,
+      "chord_agreement": 0.0615
+    },
+    {
+      "name": "05_BN3-119-G_solo",
+      "subdivision": 4,
+      "f1": 0.7195,
+      "matched": 59,
+      "fingering_agreement": 0.3559,
+      "fingering_correct": 21,
+      "onset_err_ms": 28.2,
+      "chord_agreement": 0.0615
+    },
+    {
+      "name": "05_BN3-119-G_solo",
+      "subdivision": 8,
+      "f1": 0.7152,
+      "matched": 59,
+      "fingering_agreement": 0.3051,
+      "fingering_correct": 18,
+      "onset_err_ms": 16.3,
+      "chord_agreement": 0.0615
+    }
+  ],
+  "output_checks": [
+    {
+      "name": "00_BN1-129-Eb_solo",
+      "sd": 2,
+      "notes": 77,
+      "grid_points": 67,
+      "min_gap": 0.24,
+      "median_gap": 0.24,
+      "min_dur": 0.24,
+      "median_dur": 0.24,
+      "gp5_measures": 12,
+      "musicxml_measures": 12,
+      "collisions": 0
+    },
+    {
+      "name": "00_BN1-129-Eb_solo",
+      "sd": 4,
+      "notes": 78,
+      "grid_points": 71,
+      "min_gap": 0.12,
+      "median_gap": 0.24,
+      "min_dur": 0.12,
+      "median_dur": 0.24,
+      "gp5_measures": 12,
+      "musicxml_measures": 12,
+      "collisions": 0
+    },
+    {
+      "name": "00_BN1-129-Eb_solo",
+      "sd": 8,
+      "notes": 75,
+      "grid_points": 68,
+      "min_gap": 0.12,
+      "median_gap": 0.24,
+      "min_dur": 0.12,
+      "median_dur": 0.24,
+      "gp5_measures": 12,
+      "musicxml_measures": 12,
+      "collisions": 0
+    },
+    {
+      "name": "03_Rock2-142-D_comp",
+      "sd": 2,
+      "notes": 237,
+      "grid_points": 109,
+      "min_gap": 0.21,
+      "median_gap": 0.21,
+      "min_dur": 0.21,
+      "median_dur": 0.21,
+      "gp5_measures": 17,
+      "musicxml_measures": 17,
+      "collisions": 0
+    },
+    {
+      "name": "03_Rock2-142-D_comp",
+      "sd": 4,
+      "notes": 229,
+      "grid_points": 109,
+      "min_gap": 0.105,
+      "median_gap": 0.21,
+      "min_dur": 0.105,
+      "median_dur": 0.21,
+      "gp5_measures": 17,
+      "musicxml_measures": 17,
+      "collisions": 0
+    },
+    {
+      "name": "03_Rock2-142-D_comp",
+      "sd": 8,
+      "notes": 228,
+      "grid_points": 112,
+      "min_gap": 0.0525,
+      "median_gap": 0.21,
+      "min_dur": 0.1575,
+      "median_dur": 0.21,
+      "gp5_measures": 17,
+      "musicxml_measures": 17,
+      "collisions": 0
+    }
+  ],
+  "findings": [
+    "subdivision=4 is the knee: F1 +0.0964, onset error -18.3ms, correctly-fingered notes 262 -> 278 (+6.1%). 8 gains onset accuracy but loses F1 and starts emitting 32nd-note gaps (0.0525s on 03_Rock2).",
+    "fingering_agreement RATIO falls 0.5611 -> 0.5270 only because the matched pool grew (newly matched notes are the hard ones). Absolute count rises; eval_guitarset.py now reports fingering_correct alongside the ratio.",
+    "04_Jazz1-200-B_solo is the known half-speed case (pred 100 vs GT 200). Its F1 0.464 -> 0.820 is partly a coarse-grid compensation, so an excl-halfspeed mean is reported too.",
+    "03_Funk1-97-C_solo is the one genuine regression: correctly-fingered notes 56 -> 41. Cause not yet isolated; likely its swung/syncopated onsets prefer the coarser grouping. Do NOT tune on this one file.",
+    "GP5 (gp.parse) and MusicXML round-trips pass for 2/4/8; measure counts identical; same-onset same-string collisions 0. Median note spacing unchanged at 4 (0.24s/0.21s); only isolated notes move to sixteenth positions."
+  ],
+  "decision": "pipeline.run default subdivision 2 -> 4; kept as a parameter so 2 is one argument away."
+}
