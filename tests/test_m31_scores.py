@@ -1,0 +1,128 @@
+"""M31 — four notations from ONE arrangement.
+
+The four outputs are *views*, not separate arrangements: a note's pitch and
+rhythm must be identical in all of them. These tests pin the structural
+contracts that are easy to break silently (wrong clef, wrong extension,
+bar-crossing note, wrong scale degree).
+"""
+
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import scores                                                    # noqa: E402
+from models import PlacedNote                                    # noqa: E402
+from analysis import AnalysisResult, Chord                       # noqa: E402
+
+
+def _arr():
+    """12 notes spanning 2 bars, with a bass role and a chord symbol."""
+    out = []
+    pitches = [64, 67, 71, 60, 62, 65, 64, 67, 69, 60, 45, 43]
+    for i, p in enumerate(pitches):
+        out.append(PlacedNote(
+            pitch=p, onset=i * 0.25, duration=1.1 if i == 0 else 0.25,
+            string=(i % 6) + 1, fret=0, finger=1,
+            role="bass" if p < 55 else "melody"))
+    return out, AnalysisResult(
+        tempo=120.0, key="C major",
+        chords=[Chord(label="C", root=0, quality="", start=0.0, end=2.0)])
+
+
+class TestNotationDispatch:
+    def test_all_four_build(self):
+        placed, an = _arr()
+        for name in scores.NOTATIONS:
+            out = scores.build(name, placed, tempo=120.0, analysis=an)
+            assert isinstance(out, str) and len(out) > 50, name
+
+    def test_unknown_notation_rejected(self):
+        placed, _ = _arr()
+        try:
+            scores.build("guitar-hero", placed)
+        except ValueError:
+            pass
+        else:
+            assert False, "unknown notation must be rejected"
+
+
+class TestPiano:
+    def test_grand_staff_has_both_clefs(self):
+        placed, an = _arr()
+        root = ET.fromstring(scores.build("piano", placed, analysis=an))
+        clefs = [(c.findtext("sign"), c.findtext("line"))
+                 for c in root.iter("clef")]
+        assert ("G", "2") in clefs, "treble clef missing"
+        assert ("F", "4") in clefs, "bass clef missing"
+        assert not any(c.findtext("sign") == "TAB" for c in root.iter("clef"))
+
+    def test_no_guitar_geometry_leaks_in(self):
+        placed, an = _arr()
+        xml = scores.build("piano", placed, analysis=an)
+        assert "<staff-tuning>" not in xml
+        assert "<fret>" not in xml
+
+    def test_pitches_preserved(self):
+        placed, an = _arr()
+        root = ET.fromstring(scores.build("piano", placed, analysis=an))
+        written = []
+        for p in root.iter("pitch"):
+            step = p.findtext("step")
+            octv = int(p.findtext("octave"))
+            alter = int(p.findtext("alter") or 0)
+            base = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}[step]
+            written.append((12 * (octv + 1) + base + alter))
+        for p in placed:
+            assert p.pitch in written, f"pitch {p.pitch} lost in piano score"
+
+
+class TestJianpu:
+    def test_degree_in_c_major(self):
+        assert scores._degree(60, 0) == (1, 0)   # C4 -> 1
+        assert scores._degree(64, 0) == (3, 0)   # E4 -> 3
+        assert scores._degree(72, 0) == (1, 1)   # C5 -> 1 with upper dot
+
+    def test_no_bar_overflow(self):
+        """A note longer than a bar must be cut, not printed with 26 dashes."""
+        placed, an = _arr()
+        html = scores.build("jianpu", placed, analysis=an)
+        for cell in html.split('<span class="jp-digit">')[1:]:
+            digit = cell.split("</span>")[0]
+            assert len(digit) <= 9, f"runaway duration cell: {digit!r}"
+
+    def test_has_key_and_tempo(self):
+        placed, an = _arr()
+        html = scores.build("jianpu", placed, analysis=an)
+        assert "1=C" in html and "♩=120" in html
+
+
+class TestChordsheet:
+    def test_chord_symbol_present(self):
+        placed, an = _arr()
+        html = scores.build("chordsheet", placed, analysis=an)
+        assert "C" in html and "cs-chord" in html
+
+    def test_lyric_placeholder(self):
+        placed, an = _arr()
+        html = scores.build("chordsheet", placed, analysis=an)
+        assert "cs-lyric" in html
+
+
+class TestFileWriters:
+    def test_extensions_added(self, tmp_path):
+        placed, an = _arr()
+        for name, suffix in (("fingerstyle", ".musicxml"), ("piano", ".musicxml"),
+                             ("jianpu", ".html"), ("chordsheet", ".html")):
+            p = scores.write(name, placed, str(tmp_path / name),
+                             analysis=an, title="T")
+            assert p.endswith(suffix), (name, p)
+
+    def test_fingerstyle_matches_legacy_exporter(self):
+        """The delegated writer must stay byte-identical to the tested source."""
+        placed, an = _arr()
+        from musicxml_export import build_musicxml
+        assert scores.build("fingerstyle", placed, analysis=an) == \
+               build_musicxml(placed, tempo=120.0, title="Resonote", staves=2,
+                              key="C major", chords=an.chords)
