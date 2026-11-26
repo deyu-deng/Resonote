@@ -81,6 +81,16 @@ $PY main.py song.mid -o out.gp5 \
 $PY web_server.py --port 8000
 ```
 
+### 对外展示页（比赛 / 路演用的静态站）
+
+> **要改展示页，只改 `showcase/index.html`——它是唯一权威源，已在 git 中。**
+
+`showcase/index.html` 是纯静态单文件（内联 CSS/JS，零 CDN、零后端），瑞士网格 +
+多巴胺配色。生成脚本 `experiments/make_competition_pages.py` 会把它复制到
+`output/showcase/` 并放入生成的谱面/音频/四种记谱法文件，那个目录才是部署产物。
+所以：**改源文件 → 跑生成脚本 → 发布 `output/showcase/`**。别直接编辑 `output/` 里的副本，
+下次生成会被覆盖。四种谱子里的简谱/弹唱谱是 `scores.py` 生成的，谱面内容是产物、不是源。
+
 ---
 
 ## 2. 架构：9 层管线

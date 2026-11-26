@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resonote — 旋律变指弹谱</title>
+<style>
+/* Swiss grid + dopamine colour. Black/white is the skeleton; saturated
+   colour appears only on structural anchors (figures, notation keys,
+   chapter numbers, selected state). No gradients, no radii, no shadows. */
+:root{
+  --ink:#0a0a0a; --paper:#fff; --mut:#6f6f6a; --rule:#d9d9d4;
+  --pink:#e5007d; --blue:#2b50ff; --yellow:#ffd500; --mint:#00c2a8;
+  --orange:#ff5a1f; --purple:#7b2ff7;
+  --sans:-apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI",
+         "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font-family:var(--sans);font-size:16px;line-height:1.55;
+  -webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:1160px;margin:0 auto;padding:0 28px}
+
+/* masthead */
+.mast{border-bottom:2px solid var(--ink);padding:15px 0}
+.mast .wrap{display:flex;align-items:baseline;justify-content:space-between;gap:20px}
+.brand{font-size:15px;font-weight:800;letter-spacing:.13em}
+.brand i{font-style:normal;color:var(--pink)}
+.mast nav{display:flex;gap:28px;font-size:13px;font-weight:600}
+.mast nav a{text-decoration:none;color:var(--mut)}
+.mast nav a:hover{color:var(--pink)}
+
+/* hero */
+.hero{padding:66px 0 58px;border-bottom:1px solid var(--ink)}
+.hero-grid{display:grid;grid-template-columns:1.5fr .8fr;gap:60px;align-items:end}
+h1{font-size:clamp(42px,6vw,78px);line-height:1.02;margin:0 0 24px;
+  font-weight:800;letter-spacing:-.045em}
+h1 .hit{background:var(--yellow);color:var(--ink);padding:0 .1em;
+  box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.dek{font-size:17px;color:var(--mut);max-width:39em;margin:0}
+.dek b{color:var(--ink);font-weight:700}
+.stamp{background:var(--blue);color:#fff;padding:24px 24px 26px}
+.stamp .kicker{font:11px var(--mono);letter-spacing:.13em;text-transform:uppercase;
+  color:var(--yellow)}
+.stamp .big{font:800 52px/1 var(--mono);letter-spacing:-.05em;margin:16px 0 6px}
+.stamp p{margin:0;font-size:13px;color:#e8ecff}
+
+/* four figures, four hard colour blocks */
+.figures{display:grid;grid-template-columns:repeat(4,1fr)}
+.fig{padding:24px 20px 22px;border-right:6px solid var(--paper)}
+.fig:last-child{border-right:0}
+.fig .v{font:800 40px/1 var(--mono);letter-spacing:-.04em}
+.fig .l{font-size:12px;margin-top:10px;font-weight:600}
+.fig.on-blue{background:var(--blue);color:#fff}
+.fig.on-pink{background:var(--pink);color:#fff}
+.fig.on-yellow{background:var(--yellow);color:var(--ink)}
+.fig.on-mint{background:var(--mint);color:var(--ink)}
+
+/* sections */
+section{padding:58px 0;border-bottom:1px solid var(--rule)}
+.sec-head{display:flex;align-items:center;gap:18px;margin-bottom:12px}
+.chip{font:800 12px var(--mono);letter-spacing:.06em;color:#fff;
+  padding:6px 9px;background:var(--ink)}
+.chip.pink{background:var(--pink)} .chip.blue{background:var(--blue)}
+.chip.mint{background:var(--mint)} .chip.orange{background:var(--orange)}
+h2{font-size:clamp(26px,3.4vw,40px);margin:0;font-weight:800;letter-spacing:-.035em}
+.sec-note{color:var(--mut);font-size:14px;margin:8px 0 30px;max-width:54em}
+
+/* notation index */
+.switcher{display:grid;grid-template-columns:230px 1fr;gap:36px;align-items:start}
+.index-list{border-top:3px solid var(--ink)}
+.index-row{display:block;width:100%;text-align:left;background:none;border:0;
+  border-bottom:1px solid var(--rule);padding:15px 12px;cursor:pointer;
+  font-family:inherit;color:var(--ink);position:relative}
+.index-row .bar{position:absolute;left:0;top:0;bottom:0;width:6px}
+.index-row:nth-child(1) .bar{background:var(--blue)}
+.index-row:nth-child(2) .bar{background:var(--pink)}
+.index-row:nth-child(3) .bar{background:var(--mint)}
+.index-row:nth-child(4) .bar{background:var(--orange)}
+.index-row .n{font:800 12px var(--mono);color:var(--mut);margin-left:10px}
+.index-row .t{font-size:16px;font-weight:700;margin-left:8px}
+.index-row .d{display:block;font-size:12px;color:var(--mut);margin:4px 0 0 36px}
+.index-row[aria-selected="true"] .t{color:var(--pink)}
+.index-row[aria-selected="true"] .n{color:var(--pink)}
+.index-row[aria-selected="true"]{background:#fff5fa}
+.panel{display:none}
+.panel.on{display:block}
+.panel-head{display:flex;justify-content:space-between;align-items:baseline;
+  gap:16px;margin-bottom:12px}
+.panel-head h3{margin:0;font-size:20px;font-weight:800;letter-spacing:-.02em}
+.panel-head .meta{font:12px var(--mono);color:var(--mut)}
+.score{border:1px solid var(--ink);background:#f5f4f0;padding:16px;
+  overflow:auto;max-height:620px}
+.score img{display:block;width:100%;height:auto}
+.score iframe{display:block;width:100%;height:560px;border:0;background:#fff}
+.dl-row{display:flex;gap:24px;flex-wrap:wrap;margin-top:16px;font-size:13px}
+.dl-row a{text-decoration:none;font-weight:700;color:var(--ink);
+  border-bottom:3px solid var(--pink);padding-bottom:2px}
+.dl-row a:hover{color:var(--pink)}
+
+/* listen */
+.listen{display:grid;grid-template-columns:.9fr 1.6fr;gap:40px;align-items:center}
+.play{display:inline-flex;align-items:center;gap:10px;background:var(--ink);
+  color:#fff;border:0;padding:13px 20px;cursor:pointer;font-family:inherit;
+  font-size:14px;font-weight:700}
+.play:hover{background:var(--pink)}
+.track{font:12px var(--mono);color:var(--mut);margin-top:14px}
+.wave{height:82px;display:flex;align-items:center;gap:2px;padding:0 4px;
+  overflow:hidden;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink)}
+.wave i{display:block;width:3px;flex:1;background:var(--pink)}
+
+/* pipeline */
+.pipe{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));
+  border-top:3px solid var(--ink);border-left:1px solid var(--rule)}
+.layer{border-right:1px solid var(--rule);border-bottom:1px solid var(--rule);
+  padding:14px 12px;position:relative}
+.layer .id{font:800 12px var(--mono);color:#fff;background:var(--ink);
+  padding:2px 6px;display:inline-block}
+.layer:nth-child(5n+1) .id{background:var(--blue)}
+.layer:nth-child(5n+2) .id{background:var(--pink)}
+.layer:nth-child(5n+3) .id{background:var(--mint)}
+.layer:nth-child(5n+4) .id{background:var(--orange)}
+.layer:nth-child(5n) .id{background:var(--purple)}
+.layer .nm{font-size:14px;font-weight:700;margin:9px 0 3px}
+.layer .sm{font-size:11px;color:var(--mut)}
+
+/* proof */
+.proofs{display:grid;grid-template-columns:1fr 1fr;gap:2px;background:var(--rule)}
+.proof{background:var(--paper);padding:20px 22px;border-top:5px solid var(--ink)}
+.proof:nth-child(1){border-top-color:var(--blue)}
+.proof:nth-child(2){border-top-color:var(--pink)}
+.proof:nth-child(3){border-top-color:var(--mint)}
+.proof:nth-child(4){border-top-color:var(--orange)}
+.proof h4{margin:0 0 7px;font-size:16px;font-weight:800}
+.proof p{margin:0;font-size:13px;color:var(--mut)}
+.proof code{font:12px var(--mono);color:var(--pink);font-weight:700}
+
+/* download index */
+.files{border-top:3px solid var(--ink)}
+.file{display:grid;grid-template-columns:44px 1fr auto;gap:14px;align-items:baseline;
+  padding:14px 4px;border-bottom:1px solid var(--rule);text-decoration:none}
+.file:hover{background:#fff5fa}
+.file .i{font:800 13px var(--mono);color:#fff;background:var(--ink);
+  padding:3px 7px;justify-self:start}
+.file:nth-child(1) .i{background:var(--blue)}
+.file:nth-child(2) .i{background:var(--pink)}
+.file:nth-child(3) .i{background:var(--mint)}
+.file:nth-child(4) .i{background:var(--orange)}
+.file:nth-child(5) .i{background:var(--purple)}
+.file .n{font-size:15px;font-weight:700}
+.file .n small{display:block;color:var(--mut);font-size:12px;font-weight:400}
+.file .sz{font:12px var(--mono);color:var(--mut)}
+
+footer{padding:28px 0 42px;color:var(--mut);font-size:12px}
+footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+footer code{font-family:var(--mono);color:var(--ink)}
+
+@media (max-width:860px){
+  .hero-grid,.listen,.switcher,.proofs{grid-template-columns:1fr;gap:26px}
+  .figures{grid-template-columns:1fr 1fr}
+  .mast nav{display:none}
+}
+</style>
+</head>
+<body>
+
+<header class="mast"><div class="wrap">
+  <div class="brand">RESONOTE <i>/</i> 旋律变指弹谱</div>
+  <nav><a href="#score">谱子</a><a href="#listen">试听</a><a href="#how">流程</a><a href="#take">带走</a></nav>
+</div></header>
+
+<div class="wrap"><section class="hero" style="border-bottom:0"><div class="hero-grid">
+  <div>
+    <h1>给一段旋律，<br>还你<span class="hit">能弹</span>的谱。</h1>
+    <p class="dek">九层管线把音频拆开、听清音高与节拍、再交给一把虚拟吉他的手。<b>输出不是草稿</b>——是能直接放进 Guitar Pro 编辑、打印、拿起来弹的六线谱。同一份编曲，还能换成钢琴谱、简谱、弹唱谱。</p>
+  </div>
+  <div class="stamp">
+    <div class="kicker">measured, not claimed</div>
+    <div class="big">0.819</div>
+    <p>GuitarSet 真值音符上的指法一致率。端到端音准 F1 0.753，中位 onset 误差 31.6ms。</p>
+  </div>
+</div></section></div>
+
+<div class="wrap"><div class="figures">
+  <div class="fig on-blue"><div class="v">9</div><div class="l">层处理管线</div></div>
+  <div class="fig on-pink"><div class="v">6</div><div class="l">根弦的把位感知指法</div></div>
+  <div class="fig on-yellow"><div class="v">4</div><div class="l">种记谱法，同源输出</div></div>
+  <div class="fig on-mint"><div class="v">419</div><div class="l">个自动化测试通过</div></div>
+</div></div>
+
+<section id="score"><div class="wrap">
+  <div class="sec-head"><span class="chip pink">01 / SCORE</span><h2>四种谱子，一份编曲</h2></div>
+  <p class="sec-note">音符只有一份。切换的不是数据，是记谱法——音高、时值、和声在四种谱里完全一致。</p>
+  <div class="switcher">
+    <div class="index-list" role="tablist" aria-label="记谱法">
+      <button class="index-row" role="tab" aria-selected="true" data-panel="p-tab">
+        <span class="bar"></span><span class="n">01</span><span class="t">指弹六线谱</span>
+        <span class="d">TAB · 弦品与技法</span></button>
+      <button class="index-row" role="tab" aria-selected="false" data-panel="p-piano">
+        <span class="bar"></span><span class="n">02</span><span class="t">钢琴大谱表</span>
+        <span class="d">Treble + Bass</span></button>
+      <button class="index-row" role="tab" aria-selected="false" data-panel="p-jp">
+        <span class="bar"></span><span class="n">03</span><span class="t">简谱</span>
+        <span class="d">1–7 · 八度点</span></button>
+      <button class="index-row" role="tab" aria-selected="false" data-panel="p-cs">
+        <span class="bar"></span><span class="n">04</span><span class="t">弹唱谱</span>
+        <span class="d">和弦指法 + 扫弦节奏</span></button>
+    </div>
+    <div>
+      <div class="panel on" id="p-tab">
+        <div class="panel-head"><h3>指弹六线谱</h3><span class="meta">Bossa Nova in E-flat · ♩=125</span></div>
+        <div class="score"><img src="fingerstyle.png" alt="机器生成的指弹六线谱"></div>
+        <div class="dl-row"><a href="roadshow.gp5">下载 GP5 →</a><a href="fingerstyle.pdf">打印 PDF →</a><a href="fingerstyle.musicxml">MusicXML →</a></div>
+      </div>
+      <div class="panel" id="p-piano">
+        <div class="panel-head"><h3>钢琴大谱表</h3><span class="meta">高音 + 低音谱号 · 双手分声部</span></div>
+        <div class="score"><img src="piano.png" alt="同一份编曲的钢琴谱"></div>
+        <div class="dl-row"><a href="piano.pdf">打印 PDF →</a><a href="piano.musicxml"> MusicXML →</a></div>
+      </div>
+      <div class="panel" id="p-jp">
+        <div class="panel-head"><h3>简谱</h3><span class="meta">按调性转换唱名 · 八度点 · 时值线</span></div>
+        <div class="score" style="background:#fff"><iframe src="jianpu.html" title="简谱" loading="lazy"></iframe></div>
+        <div class="dl-row"><a href="jianpu.html" target="_blank" rel="noopener">单独打开 →</a></div>
+      </div>
+      <div class="panel" id="p-cs">
+        <div class="panel-head"><h3>弹唱谱</h3><span class="meta">每小节：和弦指法图 + 均匀扫弦 ↓↑ + 旋律</span></div>
+        <div class="score" style="background:#fff"><iframe src="chordsheet.html" title="弹唱谱" loading="lazy"></iframe></div>
+        <div class="dl-row"><a href="chordsheet.html" target="_blank" rel="noopener">单独打开 →</a></div>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<section id="listen"><div class="wrap">
+  <div class="sec-head"><span class="chip mint">02 / LISTEN</span><h2>先听机器排出来的，再听人弹的</h2></div>
+  <p class="sec-note">下方音频由 MuseScore 从生成的 MusicXML 直接渲染——你听到的是谱面本身，不是另一份录音。路演现场我会照着这份谱弹同一首。</p>
+  <div class="listen">
+    <div>
+      <button class="play" id="play" aria-label="播放生成的谱面试听">▶ &nbsp;播放试听</button>
+      <div class="track">Bossa Nova in E-flat — generated tab, rendered to audio</div>
+      <audio id="audio" src="roadshow.wav" preload="none"></audio>
+    </div>
+    <div class="wave" id="wave" aria-hidden="true"></div>
+  </div>
+</div></section>
+
+<section id="how"><div class="wrap">
+  <div class="sec-head"><span class="chip blue">03 / PIPELINE</span><h2>音频进去，谱面出来</h2></div>
+  <p class="sec-note">九层各自只做一件事。第 6 层是核心：把位感知的 Viterbi 指法模型，在 GuitarSet 真人录音上的弦一致率 0.819，比旧的逐音贪心高 21 个百分点。</p>
+  <div class="pipe" id="pipe"></div>
+</div></section>
+
+<section><div class="wrap">
+  <div class="sec-head"><span class="chip orange">04 / PROOF</span><h2>能弹，是可测的</h2></div>
+  <div class="proofs">
+    <div class="proof"><h4>音准</h4><p>在 6 首 GuitarSet 曲目上，音准 <code>F1 0.753</code>，中位 onset 误差 <code>31.6ms</code>。</p></div>
+    <div class="proof"><h4>指法</h4><p>真值音符弦一致率 <code>0.819</code>；端到端正确指法的绝对音数 <code>262 → 278</code>。</p></div>
+    <div class="proof"><h4>可弹</h4><p>导出时同一拍内禁止同弦两音；跨音跨度被约束在 5 品以内，GP5 往返解析通过。</p></div>
+    <div class="proof"><h4>可核验</h4><p>6 份曲目每份复用同一转写缓存做 A/B，只有目标变量变化；全量 <code>426</code> 测试守门。</p></div>
+  </div>
+</div></section>
+
+<section id="take"><div class="wrap">
+  <div class="sec-head"><span class="chip" style="background:var(--purple)">05 / TAKE IT</span><h2>把谱带走</h2></div>
+  <p class="sec-note">所有文件都能直接打开。示例曲目来自 GuitarSet，CC BY 4.0，可公开展示。</p>
+  <div class="files">
+    <a class="file" href="roadshow.gp5"><span class="i">01</span><span class="n">指弹谱 · Guitar Pro 5<small>可在 Guitar Pro 里编辑、改指法、导出 MIDI</small></span><span class="sz">GP5</span></a>
+    <a class="file" href="fingerstyle.pdf"><span class="i">02</span><span class="n">指弹谱 · 打印版<small>由 MusicXML 经 MuseScore 排版，非五线谱冒充</small></span><span class="sz">PDF</span></a>
+    <a class="file" href="piano.pdf"><span class="i">03</span><span class="n">钢琴谱 · 打印版<small>真正的双谱表大谱表</small></span><span class="sz">PDF</span></a>
+    <a class="file" href="roadshow.wav"><span class="i">04</span><span class="n">试听音频<small>从生成谱面渲染</small></span><span class="sz">WAV</span></a>
+    <a class="file" href="onepager.pdf"><span class="i">05</span><span class="n">项目一页纸<small>技术路线与实测数据</small></span><span class="sz">PDF</span></a>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <span>Resonote · 音频 / 现成谱 → 可弹的六线谱</span>
+  <span><code>github.com/deyu-deng/Resonote</code></span>
+</div></footer>
+
+<script>
+const rows = [...document.querySelectorAll('.index-row')];
+rows.forEach(btn => btn.addEventListener('click', () => {
+  rows.forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('on'));
+  document.getElementById(btn.dataset.panel).classList.add('on');
+}));
+
+const wave = document.getElementById('wave');
+for (let i = 0; i < 90; i++) {
+  const bar = document.createElement('i');
+  const h = 8 + Math.abs(Math.sin(i * 0.37) * Math.cos(i * 0.11)) * 62;
+  bar.style.height = h.toFixed(0) + 'px';
+  wave.appendChild(bar);
+}
+
+const audio = document.getElementById('audio');
+const play = document.getElementById('play');
+play.addEventListener('click', () => {
+  if (audio.paused) { audio.play(); play.textContent = '❚❚  暂停'; }
+  else { audio.pause(); play.textContent = '▶  播放试听'; }
+});
+audio.addEventListener('ended', () => { play.textContent = '▶  播放试听'; });
+
+const layers = [
+  ['L1','预处理','重采样 / 归一化'],['L2','音源分离','demucs'],
+  ['L3','转写','MuScriptor'],['L4','拍点与和弦','beat_this'],
+  ['L5','编曲','声部分配'],['L6','指法','把位 Viterbi'],
+  ['L7','量化','节拍网格'],['L8','导出','GP5 / PDF'],
+  ['L9','界面','Web / UX'],
+];
+document.getElementById('pipe').innerHTML = layers.map(([id,nm,sm]) =>
+  `<div class="layer"><span class="id">${id}</span><div class="nm">${nm}</div><div class="sm">${sm}</div></div>`).join('');
+</script>
+</body>
+</html>

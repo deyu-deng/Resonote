@@ -143,9 +143,20 @@ def make_handout():
 
 
 def make_showcase():
-    """Self-contained static site: index.html + copied assets."""
-    os.makedirs(SITE, exist_ok=True)
+    """Assemble the deployable site from the authoritative HTML source.
+
+    The page itself lives in ``showcase/index.html`` (tracked, so an agent
+    reading the repo can find and edit it). This function never writes HTML
+    by hand -- it copies that source in and drops in the generated assets.
+    Editing the site means editing showcase/index.html, then rerunning this.
+    """
     import shutil
+    os.makedirs(SITE, exist_ok=True)
+
+    source = os.path.join(ROOT, "showcase", "index.html")
+    if not os.path.exists(source):
+        raise SystemExit(f"missing authoritative page source: {source}")
+    shutil.copy2(source, os.path.join(SITE, "index.html"))
 
     for name in ("roadshow.wav", "roadshow.pdf", "roadshow.gp5"):
         src = os.path.join(OUT, name)
@@ -157,76 +168,8 @@ def make_showcase():
     pix = d[0].get_pixmap(dpi=150)
     pix.save(os.path.join(SITE, "score.png"))
 
-    html = """<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Resonote — 音频到指弹吉他谱</title>
-<style>
-:root{--bg:#0d1117;--card:#151b24;--ink:#e6edf3;--mut:#8b949e;
---acc:#58a6ff;--ok:#3fb950;--line:#30363d}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);
-font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
-.wrap{max-width:920px;margin:0 auto;padding:48px 22px 80px}
-h1{font-size:38px;margin:0 0 8px;letter-spacing:-.5px}
-h1 span{color:var(--acc)}
-.lead{color:var(--mut);font-size:17px;margin:0 0 34px}
-h2{font-size:19px;margin:38px 0 14px;padding-left:11px;border-left:3px solid var(--acc)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;
-padding:20px 22px;margin:14px 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
-.stat b{display:block;font-size:28px;color:var(--ok);line-height:1.2}
-.stat span{color:var(--mut);font-size:13px}
-audio{width:100%;margin:6px 0}
-img{width:100%;border-radius:8px;border:1px solid var(--line);background:#fff}
-a{color:var(--acc);text-decoration:none}
-a:hover{text-decoration:underline}
-.btn{display:inline-block;padding:9px 16px;border:1px solid var(--acc);
-border-radius:8px;margin:8px 8px 0 0;font-weight:600}
-code{background:#21262d;padding:2px 6px;border-radius:5px;color:#79c0ff}
-.foot{color:var(--mut);font-size:12px;margin-top:44px;border-top:1px solid var(--line);padding-top:16px}
-</style></head><body><div class="wrap">
-<h1>Resonote <span>· 音频到指弹吉他谱</span></h1>
-<p class="lead">给一段旋律，自动生成可弹、可听、可导出的 Guitar Pro 六线谱。全流程无需人工画谱。</p>
-
-<div class="grid">
-<div class="card stat"><b>0.753</b><span>音准 note F1（GuitarSet 6 首）</span></div>
-<div class="card stat"><b>31.6 ms</b><span>onset 中位误差</span></div>
-<div class="card stat"><b>0.819</b><span>真值音符指法一致率</span></div>
-</div>
-
-<h2>听一下：Resonote 直出的谱面试听</h2>
-<div class="card">
-<p style="margin:0 0 10px;color:var(--mut)">《Bossa Nova in E-flat》— 音频输入后由管线自动编曲、指法、渲染</p>
-<audio controls preload="metadata" src="roadshow.wav"></audio>
-</div>
-
-<h2>谱面长这样</h2>
-<div class="card"><img src="score.png" alt="Resonote 自动生成的六线谱"></div>
-
-<h2>下载</h2>
-<div class="card">
-<a class="btn" href="roadshow.pdf">PDF 曲谱</a>
-<a class="btn" href="roadshow.gp5">Guitar Pro 5</a>
-<a class="btn" href="roadshow.wav">试听音频</a>
-</div>
-
-<h2>它是怎么做到的</h2>
-<div class="card">
-9 层管线：预处理 → demucs 分离 → MuScriptor 转写 → 乐理/beat_this 拍点 →
-网格量化 → 编曲 → <b>把位感知 Viterbi 指法</b> → 量化 → GP5 / MusicXML /
-MuseScore PDF / 试听 / Web UI。<br><br>
-指法层在 GuitarSet 真值音符上达到 <b>0.819</b> 弦一致率（旧逐音 DP 为 0.611）；
-节拍网格分辨率经 6 首端到端 A/B 从八分改为十六分，音准 F1 由 0.657 提升到 0.753。
-</div>
-
-<div class="foot">谱例音频来自 GuitarSet (Xi et al., ISMIR 2018), CC BY 4.0。
-谱面、指法与试听由 Resonote 自动生成。项目开源于 github.com/deyu-deng/Resonote。</div>
-</div></body></html>"""
     path = os.path.join(SITE, "index.html")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(html)
-    print(f"wrote {path}")
+    print(f"wrote {path} (from {os.path.relpath(source, ROOT)})")
     for f in sorted(os.listdir(SITE)):
         print(f"  {f:20s} {os.path.getsize(os.path.join(SITE,f))/1024:9.1f} KB")
     return path
