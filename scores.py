@@ -360,8 +360,145 @@ def build_jianpu(placed: Sequence[PlacedNote], tempo: float = 120.0,
 
 
 # --------------------------------------------------------------------------- #
-# 4. CHORDSHEET -- chord symbols + melody
+# 4. CHORDSHEET -- chord diagrams + strum pattern + melody
 # --------------------------------------------------------------------------- #
+
+# Chord voicings, low E -> high e, -1 = muted. Open-position shapes are used
+# when available; anything else falls back to a movable E/A barre computed
+# from the root pitch class, so every label analysis can emit gets a diagram.
+_OPEN_VOICINGS = {
+    (0, "major"): (-1, 3, 2, 0, 1, 0), (7, "major"): (3, 2, 0, 0, 0, 3),
+    (2, "major"): (-1, -1, 0, 2, 3, 2), (9, "major"): (-1, 0, 2, 2, 2, 0),
+    (4, "major"): (0, 2, 2, 1, 0, 0), (5, "major"): (1, 3, 3, 2, 1, 1),
+    (11, "major"): (-1, 1, 3, 3, 3, 1),
+    (9, "minor"): (-1, 0, 2, 2, 1, 0), (4, "minor"): (0, 2, 2, 0, 0, 0),
+    (2, "minor"): (-1, -1, 0, 2, 3, 1), (7, "minor"): (3, 5, 5, 3, 3, 3),
+    (10, "minor"): (-1, 1, 3, 3, 2, 1),
+    (7, "7"): (3, 2, 0, 0, 0, 1), (0, "7"): (-1, 3, 2, 3, 1, 0),
+    (11, "7"): (-1, 2, 1, 2, 0, 2), (4, "7"): (0, 2, 0, 1, 0, 0),
+    (9, "7"): (-1, 0, 2, 0, 2, 0), (2, "7"): (-1, -1, 0, 2, 1, 2),
+    (5, "maj7"): (-1, -1, 3, 2, 1, 0), (7, "maj7"): (3, 2, 0, 0, 0, 2),
+    (2, "maj7"): (-1, -1, 0, 2, 2, 2), (9, "maj7"): (-1, 0, 2, 1, 2, 0),
+    (4, "maj7"): (0, 2, 1, 1, 0, 0), (0, "maj7"): (-1, 3, 2, 0, 0, 0),
+    (10, "maj7"): (-1, 1, 3, 2, 3, 1), (3, "maj7"): (-1, -1, 1, 3, 3, 3),
+    (9, "m7"): (-1, 0, 2, 0, 1, 0), (4, "m7"): (0, 2, 0, 0, 0, 0),
+    (2, "m7"): (-1, -1, 0, 2, 1, 1), (11, "m7"): (-1, 2, 3, 2, 3, 2),
+    (7, "m7"): (3, 5, 3, 3, 3, 3), (10, "m7"): (-1, 1, 3, 1, 2, 1),
+}
+# (root pc of the base shape, fret offsets for E form, root pc, offsets A form)
+_BARRÉ = {
+    "major": (4, (0, 2, 2, 1, 0, 0), 9, (-1, 0, 2, 2, 2, 0)),
+    "minor": (4, (0, 2, 2, 0, 0, 0), 9, (-1, 0, 2, 2, 1, 0)),
+    "7": (4, (0, 2, 0, 1, 0, 0), 9, (-1, 0, 2, 0, 2, 0)),
+    "maj7": (4, (0, 2, 1, 1, 0, 0), 9, (-1, 0, 2, 1, 2, 0)),
+    "m7": (4, (0, 2, 0, 0, 0, 0), 9, (-1, 0, 2, 0, 1, 0)),
+    "dim": (4, (0, 1, 2, 0, 2, 1), 9, (-1, 0, 1, 2, 1, 2)),
+    "aug": (4, (0, 3, 2, 1, 1, 0), 9, (-1, 0, 3, 2, 2, 1)),
+    "sus4": (4, (0, 2, 2, 3, 0, 0), 9, (-1, 0, 2, 2, 3, 0)),
+}
+_PCS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def _parse_chord(label: str) -> Optional[Tuple[int, str]]:
+    """'A#maj7' -> (10, 'maj7'); 'N' / unknown -> None."""
+    s = (label or "").strip()
+    if not s or s == "N" or s[0] not in _PCS:
+        return None
+    pc, i = _PCS[s[0]], 1
+    while i < len(s) and s[i] in "#b♯♭":
+        pc += 1 if s[i] in "#♯" else -1
+        i += 1
+    q = s[i:]
+    if not q:
+        quality = "major"
+    elif q in ("m", "min", "mi", "-"):
+        quality = "minor"
+    elif q == "7":
+        quality = "7"
+    elif q in ("maj7", "M7", "Δ7"):
+        quality = "maj7"
+    elif q in ("m7", "min7", "-7"):
+        quality = "m7"
+    elif q.startswith("dim"):
+        quality = "dim"
+    elif q.startswith("aug"):
+        quality = "aug"
+    elif q.startswith("sus"):
+        quality = "sus4"
+    else:
+        quality = q
+    return pc % 12, quality
+
+
+def _voicing(label: str) -> Optional[Tuple[int, ...]]:
+    """Six fret numbers (low E -> high e), -1 = muted; None if unparseable."""
+    parsed = _parse_chord(label)
+    if parsed is None:
+        return None
+    pc, quality = parsed
+    if (pc, quality) in _OPEN_VOICINGS:
+        return _OPEN_VOICINGS[(pc, quality)]
+    shapes = _BARRÉ.get(quality, _BARRÉ["major"])
+    # pick whichever movable form needs the lower barre fret
+    fe, ea = (pc - shapes[0]) % 12, (pc - shapes[2]) % 12
+    if fe <= ea:
+        base, f = shapes[1], fe
+    else:
+        base, f = shapes[3], ea
+    return tuple(-1 if x < 0 else x + f for x in base)
+
+
+def _chord_diagram(label: str) -> str:
+    """Compact SVG fretboard diagram for ``label`` (empty string if unknown)."""
+    v = _voicing(label)
+    if v is None:
+        return ""
+    fretted = [x for x in v if x > 0]
+    start = 1 if not fretted or min(fretted) <= 2 else min(fretted)
+    left, top, dx, dy = 9.0, 20.0, 10.0, 11.0
+    w, h = left * 2 + dx * 5, top + dy * 5 + 4
+    out = [f'<svg viewBox="0 0 {w:.0f} {h:.0f}" '
+           f'width="{w:.0f}" height="{h:.0f}" role="img" '
+           f'aria-label="{label} chord diagram">']
+    # strings (vertical) and frets (horizontal)
+    for i in range(6):
+        x = left + i * dx
+        out.append(f'<line x1="{x}" y1="{top}" x2="{x}" y2="{top+4*dy}" '
+                   'stroke="#4a453c" stroke-width="0.9"/>')
+    for j in range(5):
+        y = top + j * dy
+        width = 1.8 if (start == 1 and j == 0) else 0.8
+        out.append(f'<line x1="{left}" y1="{y}" x2="{left+5*dx}" y2="{y}" '
+                   f'stroke="#4a453c" stroke-width="{width}"/>')
+    if start > 2:
+        out.append(f'<text x="1" y="{top+dy+3:.0f}" font-size="8" '
+                   f'fill="#6b675e">{start}fr</text>')
+    # markers: muted = x, open = o, fretted = dot
+    for i, fret in enumerate(v):
+        x = left + i * dx
+        if fret < 0:
+            out.append(f'<text x="{x:.0f}" y="14" font-size="9" '
+                       'text-anchor="middle" fill="#8c2f24">×</text>')
+        elif fret == 0:
+            out.append(f'<circle cx="{x:.0f}" cy="14" r="2.4" fill="none" '
+                       'stroke="#4a453c" stroke-width="1"/>')
+        else:
+            y = top + (fret - start + 0.5) * dy
+            out.append(f'<circle cx="{x:.0f}" cy="{y:.1f}" r="3.2" '
+                       'fill="#8c2f24"/>')
+    out.append('</svg>')
+    return "".join(out)
+
+
+def _strum_cells(items: Sequence[Tuple[int, int, PlacedNote]], bar: int) -> List[str]:
+    """Eight eighth-note cells for one bar: down on beats, up on offbeats."""
+    hits = [False] * SLOTS_PER_MEASURE
+    for s, _length, _p in items:
+        if 0 <= s - bar * SLOTS_PER_MEASURE < SLOTS_PER_MEASURE:
+            hits[s - bar * SLOTS_PER_MEASURE] = True
+    return [("↓" if i % 2 == 0 else "↑") if hits[i] else "·"
+            for i in range(SLOTS_PER_MEASURE)]
+
 
 def build_chordsheet(placed: Sequence[PlacedNote], tempo: float = 120.0,
                      title: str = "Resonote", analysis: Optional[AnalysisResult] = None,
@@ -372,6 +509,11 @@ def build_chordsheet(placed: Sequence[PlacedNote], tempo: float = 120.0,
     """
     items, anchor = _grid(placed, tempo, anchor)
     nmeas = _n_measures(items)
+    # Drop trailing bars with no attack at all: a tail of empty bars carries
+    # no information and renders as blank cards with a stale chord diagram.
+    while nmeas > 1 and not any(
+            (s // SLOTS_PER_MEASURE) == nmeas - 1 for s, _l, _p in items):
+        nmeas -= 1
     melody = [p for s, l, p in items if getattr(p, "role", "") == "melody"] or \
              [p for s, l, p in items]
     per_bar: List[List[PlacedNote]] = [[] for _ in range(nmeas)]
@@ -381,26 +523,41 @@ def build_chordsheet(placed: Sequence[PlacedNote], tempo: float = 120.0,
             if mi < nmeas:
                 per_bar[mi].append(p)
 
+    # A chord can span several bars: stamp its label on every bar it covers,
+    # so each bar's diagram is correct rather than blank after the first.
     chords_by_bar: dict = {}
-    for ch in (getattr(analysis, "chords", None) or []):
-        if not ch.label or ch.label == "N":
-            continue
+    chord_list = sorted((getattr(analysis, "chords", None) or []),
+                        key=lambda c: c.start)
+    for i, ch in enumerate(chord_list):
         s = max(0, int(round((ch.start - anchor) * _slots_per_sec(tempo))))
-        mi = s // SLOTS_PER_MEASURE
-        if mi < nmeas:
-            chords_by_bar[mi] = ch.label
+        start_bar = s // SLOTS_PER_MEASURE
+        end = chord_list[i + 1].start if i + 1 < len(chord_list) else None
+        end_bar = (int(round((end - anchor) * _slots_per_sec(tempo)))
+                   // SLOTS_PER_MEASURE) if end is not None else nmeas - 1
+        for mi in range(start_bar, min(end_bar, nmeas - 1) + 1):
+            if mi >= 0:
+                chords_by_bar[mi] = ch.label if ch.label != "N" else ""
 
     names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
     html = ['<div class="chordsheet">', f'<div class="cs-title">{title}</div>']
     html.append(f'<div class="cs-meta">♩={int(round(tempo))} · '
-                f'{getattr(analysis, "key", "") or ""}</div>')
+                f'{getattr(analysis, "key", "") or ""} · '
+                '<span class="cs-legend">↓ 下扫 · ↑ 上扫 · · 空拍</span></div>')
     html.append('<div class="cs-bars">')
     for mi in range(nmeas):
         chord = chords_by_bar.get(mi, "")
         notes = " ".join(names[p.pitch % 12] + str(p.pitch // 12 - 1)
                          for p in per_bar[mi])
+        strum = _strum_cells(items, mi)
         html.append('<div class="cs-bar">')
-        html.append(f'<div class="cs-chord">{chord}</div>')
+        html.append(f'<div class="cs-head"><div class="cs-diagram">'
+                    f'{_chord_diagram(chord) if chord else ""}</div>'
+                    f'<div class="cs-chord">{chord}</div></div>')
+        html.append('<div class="cs-strum">'
+                    + "".join(f'<span class="cs-hit">{a}</span>' if a != "·"
+                              else '<span class="cs-rest">·</span>'
+                              for a in strum)
+                    + '</div>')
         html.append(f'<div class="cs-mel">{notes}</div>')
         html.append('<div class="cs-lyric">　</div>')
         html.append('</div>')
@@ -454,10 +611,19 @@ def _html_page(title: str, body: str) -> str:
     .jp-digit{white-space:pre;font-family:var(--serif);font-size:18px}
     .jp-barline{color:var(--soft);margin-left:auto}
     .jp-rest{color:var(--soft)}
-    .cs-bars{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));
+    .cs-legend{color:var(--soft)}
+    .cs-bars{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));
       gap:14px}
     .cs-bar{border:1px solid var(--rule);padding:10px 12px;background:#fff}
-    .cs-chord{font-weight:600;color:var(--accent);font-size:15px;min-height:20px}
+    .cs-head{display:flex;align-items:center;gap:8px;min-height:66px}
+    .cs-diagram{width:68px;flex:none}
+    .cs-diagram svg{display:block}
+    .cs-chord{font-weight:600;color:var(--accent);font-size:20px;min-height:20px}
+    .cs-strum{display:flex;gap:2px;font-size:15px;margin:6px 0;
+      font-family:ui-monospace,monospace}
+    .cs-strum span{width:12px;text-align:center}
+    .cs-hit{color:var(--accent)}
+    .cs-rest{color:var(--rule)}
     .cs-mel{font-family:monospace;font-size:13px;color:var(--ink);margin:6px 0}
     .cs-lyric{border-top:1px dotted var(--rule);height:18px;color:var(--soft)}
     """

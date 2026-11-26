@@ -109,6 +109,38 @@ class TestChordsheet:
         html = scores.build("chordsheet", placed, analysis=an)
         assert "cs-lyric" in html
 
+    def test_chord_diagram_svg_present(self):
+        """A chord symbol must carry a real six-string fretboard diagram."""
+        placed, an = _arr()
+        html = scores.build("chordsheet", placed, analysis=an)
+        assert '<svg' in html and 'chord diagram' in html
+        # 6 vertical strings -> at least 6 line elements for strings plus frets
+        assert html.count('<line') >= 11
+
+    def test_open_and_barré_voicings(self):
+        """Open chords use fixed shapes; exotic roots get a movable barre."""
+        assert scores._voicing("C") == (-1, 3, 2, 0, 1, 0)
+        assert scores._voicing("Am") == (-1, 0, 2, 2, 1, 0)
+        # A#maj7 is not in the open table -> computed from the A-form barre.
+        v = scores._voicing("A#maj7")
+        assert len(v) == 6 and v[0] == -1 and max(v) <= 12
+        assert scores._parse_chord("N") is None
+
+    def test_chord_spans_bars(self):
+        """A 4-bar chord must show its diagram in every bar, not just the first."""
+        placed, _ = _arr()
+        an = AnalysisResult(tempo=120.0, key="C",
+                            chords=[Chord("G", 7, "major", 0.0, 8.0)])
+        html = scores.build("chordsheet", placed, analysis=an)
+        assert html.count('cs-chord">G<') >= 2
+
+    def test_strum_arrows_from_attacks(self):
+        """Each eighth slot with an attack gets a down/up arrow, not a dot."""
+        items = [(0, 1, None), (1, 1, None), (4, 1, None)]
+        cells = scores._strum_cells(items, 0)
+        assert cells[0] == "↓" and cells[1] == "↑" and cells[4] == "↓"
+        assert cells[2] == "·" and len(cells) == scores.SLOTS_PER_MEASURE
+
 
 class TestFileWriters:
     def test_extensions_added(self, tmp_path):
