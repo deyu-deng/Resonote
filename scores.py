@@ -490,8 +490,20 @@ def _chord_diagram(label: str) -> str:
     return "".join(out)
 
 
+# Strum patterns in eighth-note cells (4/4 -> 8 cells per bar). D = down on
+# the beat, U = up on the offbeat, · = no stroke. A pattern repeats every bar;
+# a chord inherits the cells its time span covers, so changing chord never
+# resets the hand to an offbeat.
+_STRUM_PATTERNS = {
+    "even": ("↓", "↑", "↓", "↑", "↓", "↑", "↓", "↑"),   # 8th-note shuffle
+    "quarter": ("↓", "·", "↓", "·", "↓", "·", "↓", "·"),  # one per beat
+    "folk": ("↓", "·", "↑", "↓", "↑", "·", "↓", "↑"),       # common folk
+    "bossa": ("↓", "·", "↑", "·", "↓", "·", "↑", "↓"),      # bossa nova
+}
+
+
 def _strum_cells(items: Sequence[Tuple[int, int, PlacedNote]], bar: int) -> List[str]:
-    """Eight eighth-note cells for one bar: down on beats, up on offbeats."""
+    """Legacy: strokes inferred from melody attacks (kept for compatibility)."""
     hits = [False] * SLOTS_PER_MEASURE
     for s, _length, _p in items:
         if 0 <= s - bar * SLOTS_PER_MEASURE < SLOTS_PER_MEASURE:
@@ -500,9 +512,38 @@ def _strum_cells(items: Sequence[Tuple[int, int, PlacedNote]], bar: int) -> List
             for i in range(SLOTS_PER_MEASURE)]
 
 
+def _strum_rows(chords: Sequence, tempo: float, anchor: float, nmeas: int,
+                pattern: str = "even") -> List[List[str]]:
+    """Rhythm-guitar rows: fill each chord's duration with an even D/U pattern.
+
+    This is deliberately NOT derived from the transcribed note attacks -- a
+    fingerstyle arrangement's attacks describe a melody, not a strumming hand.
+    Here the chord timeline is the source of truth: every eighth slot a chord
+    holds gets a stroke, so a 2-second chord produces 8 evenly spaced strokes
+    regardless of how many melody notes happen to fall inside it. Direction is
+    keyed to the absolute bar position, so beat 1 is always a downstroke even
+    when a chord starts mid-bar.
+    """
+    patt = _STRUM_PATTERNS.get(pattern, _STRUM_PATTERNS["even"])
+    total = nmeas * SLOTS_PER_MEASURE
+    cells = ["·"] * total
+    sps = _slots_per_sec(tempo)
+    for i, ch in enumerate(chords):
+        if not getattr(ch, "label", "") or ch.label == "N":
+            continue
+        s0 = max(0, int(round((ch.start - anchor) * sps)))
+        s1 = (int(round((chords[i + 1].start - anchor) * sps))
+              if i + 1 < len(chords) else total)
+        for s in range(s0, min(s1, total)):
+            cells[s] = patt[s % SLOTS_PER_MEASURE]
+    return [cells[m * SLOTS_PER_MEASURE:(m + 1) * SLOTS_PER_MEASURE]
+            for m in range(nmeas)]
+
+
 def build_chordsheet(placed: Sequence[PlacedNote], tempo: float = 120.0,
                      title: str = "Resonote", analysis: Optional[AnalysisResult] = None,
-                     anchor: Optional[float] = None) -> str:
+                     anchor: Optional[float] = None,
+                     strum_pattern: str = "even") -> str:
     """Chord-over-melody sheet as HTML: each bar shows its chord symbol and
     the melody notes as pitch names, with a lyric placeholder line. Intended
     for singers/rhythm players who need the harmony and tune, not the fretting.
@@ -538,6 +579,12 @@ def build_chordsheet(placed: Sequence[PlacedNote], tempo: float = 120.0,
             if mi >= 0:
                 chords_by_bar[mi] = ch.label if ch.label != "N" else ""
 
+    # The strum is a rhythm-guitar track: drive it from chord durations, not
+    # from the fingerstyle melody's attacks. Fall back to melody-derived rows
+    # only when the analysis produced no chord timeline at all.
+    strums = (_strum_rows(chord_list, tempo, anchor, nmeas, strum_pattern)
+              if chord_list else None)
+
     names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
     html = ['<div class="chordsheet">', f'<div class="cs-title">{title}</div>']
     html.append(f'<div class="cs-meta">♩={int(round(tempo))} · '
@@ -548,7 +595,7 @@ def build_chordsheet(placed: Sequence[PlacedNote], tempo: float = 120.0,
         chord = chords_by_bar.get(mi, "")
         notes = " ".join(names[p.pitch % 12] + str(p.pitch // 12 - 1)
                          for p in per_bar[mi])
-        strum = _strum_cells(items, mi)
+        strum = strums[mi] if strums else _strum_cells(items, mi)
         html.append('<div class="cs-bar">')
         html.append(f'<div class="cs-head"><div class="cs-diagram">'
                     f'{_chord_diagram(chord) if chord else ""}</div>'

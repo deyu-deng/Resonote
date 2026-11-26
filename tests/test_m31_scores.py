@@ -135,11 +135,38 @@ class TestChordsheet:
         assert html.count('cs-chord">G<') >= 2
 
     def test_strum_arrows_from_attacks(self):
-        """Each eighth slot with an attack gets a down/up arrow, not a dot."""
+        """Legacy fallback: attacks still produce down/up arrows."""
         items = [(0, 1, None), (1, 1, None), (4, 1, None)]
         cells = scores._strum_cells(items, 0)
         assert cells[0] == "↓" and cells[1] == "↑" and cells[4] == "↓"
         assert cells[2] == "·" and len(cells) == scores.SLOTS_PER_MEASURE
+
+    def test_strum_fills_chord_duration_evenly(self):
+        """A 2-second chord at 120bpm = 8 eighth slots = 8 strokes."""
+        chords = [Chord("C", 0, "", 0.0, 2.0)]
+        rows = scores._strum_rows(chords, 120.0, 0.0, 2)
+        assert rows[0] == ["↓", "↑"] * 4          # full first bar
+        assert rows[1] == ["↓", "↑"] * 4          # chord holds to song end
+
+    def test_strum_downbeat_absolute_and_no_reset(self):
+        """Beat 1 is always down; a mid-bar chord change does not reset U/D."""
+        # chord 1 covers slots 0-2, chord 2 covers slots 3-7 of bar 1
+        chords = [Chord("C", 0, "", 0.0, 0.75), Chord("G", 7, "", 0.75, 2.0)]
+        rows = scores._strum_rows(chords, 120.0, 0.0, 1)
+        # slot 3 is the 4th eighth (offbeat) -> up, not a fresh down
+        assert rows[0][0] == "↓" and rows[0][3] == "↑" and rows[0][4] == "↓"
+
+    def test_strum_patterns_and_fallback(self):
+        """Pattern name selects the D/U template; unknown names stay safe."""
+        chords = [Chord("C", 0, "", 0.0, 2.0)]
+        quarter = scores._strum_rows(chords, 120.0, 0.0, 1, "quarter")[0]
+        assert quarter.count("↓") == 4 and quarter.count("·") == 4
+        assert scores._strum_rows(chords, 120.0, 0.0, 1, "nope")[0] == \
+            scores._strum_rows(chords, 120.0, 0.0, 1, "even")[0]
+        # build with no chord timeline still yields a legal sheet
+        placed, _ = _arr()
+        html = scores.build("chordsheet", placed, analysis=None)
+        assert "cs-strum" in html
 
 
 class TestFileWriters:
