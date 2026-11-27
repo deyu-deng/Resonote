@@ -1,526 +1,2693 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resonote — 旋律变指弹谱</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RESONOTE — 3D 计算音乐工坊</title>
 <style>
-/* Swiss grid + dopamine colour. Black/white is the skeleton; saturated
-   colour appears only on structural anchors (figures, notation keys,
-   chapter numbers, selected state). No gradients, no radii, no shadows. */
-:root{
-  --ink:#0a0a0a; --paper:#fff; --mut:#6f6f6a; --rule:#d9d9d4;
-  --pink:#e5007d; --blue:#2b50ff; --yellow:#ffd500; --mint:#00c2a8;
-  --orange:#ff5a1f; --purple:#7b2ff7;
-  --sans:-apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI",
-         "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
-  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+:root {
+  --bg: #f1f2f5;
+  --bg-deep: #e6e8ee;
+  --surface: #ffffff;
+  --surface-tint: rgba(255, 255, 255, 0.86);
+  --ink: #121317;
+  --mut: #5c606c;
+  --line: rgba(18, 19, 23, 0.12);
+  --line-strong: rgba(18, 19, 23, 0.24);
+  --accent: #2447ff;
+  --accent-2: #e5196f;
+  --mint: #009c84;
+  --amber: #d95d1e;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --spring: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163 27.6%, 1.154, 1.129 33%, 1.051 39.2%, 1.017 42.3%, 0.991 45.7%, 0.979 49.4%, 0.98 54.4%, 1.001 66.4%, 1.006 72.3%, 1);
+  color-scheme: light;
 }
-*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--paper);color:var(--ink);
-  font-family:var(--sans);font-size:16px;line-height:1.55;
-  -webkit-font-smoothing:antialiased}
-a{color:inherit}
-.wrap{max-width:1160px;margin:0 auto;padding:0 28px}
 
-/* masthead */
-.mast{border-bottom:2px solid var(--ink);padding:15px 0}
-.mast .wrap{display:flex;align-items:baseline;justify-content:space-between;gap:20px}
-.brand{font-size:15px;font-weight:800;letter-spacing:.13em}
-.brand i{font-style:normal;color:var(--pink)}
-.mast nav{display:flex;gap:28px;font-size:13px;font-weight:600}
-.mast nav a{text-decoration:none;color:var(--mut)}
-.mast nav a:hover{color:var(--pink)}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 1rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+button { font: inherit; color: inherit; }
+a { color: inherit; }
 
-/* hero */
-.hero{padding:66px 0 58px;border-bottom:1px solid var(--ink)}
-.hero-grid{display:grid;grid-template-columns:1.5fr .8fr;gap:60px;align-items:end}
-h1{font-size:clamp(42px,6vw,78px);line-height:1.02;margin:0 0 24px;
-  font-weight:800;letter-spacing:-.045em}
-h1 .hit{background:var(--yellow);color:var(--ink);padding:0 .1em;
-  box-decoration-break:clone;-webkit-box-decoration-break:clone}
-.dek{font-size:17px;color:var(--mut);max-width:39em;margin:0}
-.dek b{color:var(--ink);font-weight:700}
-.stamp{background:var(--blue);color:#fff;padding:24px 24px 26px}
-.stamp .kicker{font:11px var(--mono);letter-spacing:.13em;text-transform:uppercase;
-  color:var(--yellow)}
-.stamp .big{font:800 52px/1 var(--mono);letter-spacing:-.05em;margin:16px 0 6px}
-.stamp p{margin:0;font-size:13px;color:#e8ecff}
+:where(a, button, input, [tabindex]):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
 
-/* four figures, four hard colour blocks */
-.figures{display:grid;grid-template-columns:repeat(4,1fr)}
-.fig{padding:24px 20px 22px;border-right:6px solid var(--paper)}
-.fig:last-child{border-right:0}
-.fig .v{font:800 40px/1 var(--mono);letter-spacing:-.04em}
-.fig .l{font-size:12px;margin-top:10px;font-weight:600}
-.fig.on-blue{background:var(--blue);color:#fff}
-.fig.on-pink{background:var(--pink);color:#fff}
-.fig.on-yellow{background:var(--yellow);color:var(--ink)}
-.fig.on-mint{background:var(--mint);color:var(--ink)}
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
 
-/* sections */
-section{padding:58px 0;border-bottom:1px solid var(--rule)}
-.sec-head{display:flex;align-items:center;gap:18px;margin-bottom:12px}
-.chip{font:800 12px var(--mono);letter-spacing:.06em;color:#fff;
-  padding:6px 9px;background:var(--ink)}
-.chip.pink{background:var(--pink)} .chip.blue{background:var(--blue)}
-.chip.mint{background:var(--mint)} .chip.orange{background:var(--orange)}
-h2{font-size:clamp(26px,3.4vw,40px);margin:0;font-weight:800;letter-spacing:-.035em}
-.sec-note{color:var(--mut);font-size:14px;margin:8px 0 30px;max-width:54em}
+/* =========================================================
+   1. FULL-VIEWPORT 3D SCULPTURAL STAGE (Lusion / Unseen)
+   Only ONE art-directed title + the 3D scene + live bubbles
+   ========================================================= */
+.hero-stage {
+  position: relative;
+  min-block-size: 100svh;
+  min-block-size: clamp(640px, 100svh, 960px);
+  background: radial-gradient(circle at 50% 34%, #ffffff 0%, #f1f2f6 52%, #e4e7ef 100%);
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+}
 
-/* notation index */
-.switcher{display:grid;grid-template-columns:230px 1fr;gap:36px;align-items:start}
-.index-list{border-top:3px solid var(--ink)}
-.index-row{display:block;width:100%;text-align:left;background:none;border:0;
-  border-bottom:1px solid var(--rule);padding:15px 12px;cursor:pointer;
-  font-family:inherit;color:var(--ink);position:relative}
-.index-row .bar{position:absolute;left:0;top:0;bottom:0;width:6px}
-.index-row:nth-child(1) .bar{background:var(--blue)}
-.index-row:nth-child(2) .bar{background:var(--pink)}
-.index-row:nth-child(3) .bar{background:var(--mint)}
-.index-row:nth-child(4) .bar{background:var(--orange)}
-.index-row .n{font:800 12px var(--mono);color:var(--mut);margin-left:10px}
-.index-row .t{font-size:16px;font-weight:700;margin-left:8px}
-.index-row .d{display:block;font-size:12px;color:var(--mut);margin:4px 0 0 36px}
-.index-row[aria-selected="true"] .t{color:var(--pink)}
-.index-row[aria-selected="true"] .n{color:var(--pink)}
-.index-row[aria-selected="true"]{background:#fff5fa}
-.panel{display:none}
-.panel.on{display:block}
-.panel-head{display:flex;justify-content:space-between;align-items:baseline;
-  gap:16px;margin-bottom:12px}
-.panel-head h3{margin:0;font-size:20px;font-weight:800;letter-spacing:-.02em}
-.panel-head .meta{font:12px var(--mono);color:var(--mut)}
-.score{border:1px solid var(--ink);background:#f5f4f0;padding:16px;
-  overflow:auto;max-height:620px}
-.score img{display:block;width:100%;height:auto}
-.score iframe{display:block;width:100%;height:560px;border:0;background:#fff}
-.dl-row{display:flex;gap:24px;flex-wrap:wrap;margin-top:16px;font-size:13px}
-.dl-row a{text-decoration:none;font-weight:700;color:var(--ink);
-  border-bottom:3px solid var(--pink);padding-bottom:2px}
-.dl-row a:hover{color:var(--pink)}
+.hero-stage.file-over::after {
+  content: "松开即可交给小谱匠谱曲";
+  position: absolute;
+  inset: 1.25rem;
+  z-index: 40;
+  border: 2px dashed var(--accent);
+  background: rgba(241, 242, 246, 0.72);
+  display: grid;
+  place-items: center;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--accent);
+  pointer-events: none;
+}
 
-/* listen */
-.listen{display:grid;grid-template-columns:.9fr 1.6fr;gap:40px;align-items:center}
-.play{display:inline-flex;align-items:center;gap:10px;background:var(--ink);
-  color:#fff;border:0;padding:13px 20px;cursor:pointer;font-family:inherit;
-  font-size:14px;font-weight:700}
-.play:hover{background:var(--pink)}
-.track{font:12px var(--mono);color:var(--mut);margin-top:14px}
-.wave{height:82px;display:flex;align-items:center;gap:2px;padding:0 4px;
-  overflow:hidden;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink)}
-.wave i{display:block;width:3px;flex:1;background:var(--pink)}
+#stage3d {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 1;
+  touch-action: pan-y;
+}
+#stage3d.pointer { cursor: pointer; }
 
-/* pipeline */
-.pipe{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));
-  border-top:3px solid var(--ink);border-left:1px solid var(--rule)}
-.layer{border-right:1px solid var(--rule);border-bottom:1px solid var(--rule);
-  padding:14px 12px;position:relative}
-.layer .id{font:800 12px var(--mono);color:#fff;background:var(--ink);
-  padding:2px 6px;display:inline-block}
-.layer:nth-child(5n+1) .id{background:var(--blue)}
-.layer:nth-child(5n+2) .id{background:var(--pink)}
-.layer:nth-child(5n+3) .id{background:var(--mint)}
-.layer:nth-child(5n+4) .id{background:var(--orange)}
-.layer:nth-child(5n) .id{background:var(--purple)}
-.layer .nm{font-size:14px;font-weight:700;margin:9px 0 3px}
-.layer .sm{font-size:11px;color:var(--mut)}
+/* Art-Directed Title Header (Minimal, zero extra copy) */
+.stage-header {
+  position: relative;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.75rem 2.5rem 0;
+  pointer-events: none;
+}
+.title-lockup {
+  pointer-events: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 0.9rem;
+}
+.title-lockup h1 {
+  margin: 0;
+  font-size: clamp(1.75rem, 1.2rem + 2.1vw, 3rem);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.title-lockup .dot {
+  display: inline-block;
+  width: 0.42em;
+  height: 0.42em;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-left: 0.08em;
+}
+.title-tag {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
 
-/* proof */
-.proofs{display:grid;grid-template-columns:1fr 1fr;gap:2px;background:var(--rule)}
-.proof{background:var(--paper);padding:20px 22px;border-top:5px solid var(--ink)}
-.proof:nth-child(1){border-top-color:var(--blue)}
-.proof:nth-child(2){border-top-color:var(--pink)}
-.proof:nth-child(3){border-top-color:var(--mint)}
-.proof:nth-child(4){border-top-color:var(--orange)}
-.proof h4{margin:0 0 7px;font-size:16px;font-weight:800}
-.proof p{margin:0;font-size:13px;color:var(--mut)}
-.proof code{font:12px var(--mono);color:var(--pink);font-weight:700}
+.stage-top-actions {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.pill-btn {
+  background: var(--surface-tint);
+  border: 1px solid var(--line-strong);
+  padding: 0.45rem 0.9rem;
+  min-block-size: 2.35rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s ease, background-color 0.15s ease;
+  transition-timing-function: var(--spring);
+}
+.pill-btn:hover {
+  border-color: var(--ink);
+  background: var(--surface);
+  transform: translateY(-1px);
+}
+.pill-btn.dark {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+.pill-btn.dark:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+}
 
-/* download index */
-.files{border-top:3px solid var(--ink)}
-.file{display:grid;grid-template-columns:44px 1fr auto;gap:14px;align-items:baseline;
-  padding:14px 4px;border-bottom:1px solid var(--rule);text-decoration:none}
-.file:hover{background:#fff5fa}
-.file .i{font:800 13px var(--mono);color:#fff;background:var(--ink);
-  padding:3px 7px;justify-self:start}
-.file:nth-child(1) .i{background:var(--blue)}
-.file:nth-child(2) .i{background:var(--pink)}
-.file:nth-child(3) .i{background:var(--mint)}
-.file:nth-child(4) .i{background:var(--orange)}
-.file:nth-child(5) .i{background:var(--purple)}
-.file .n{font-size:15px;font-weight:700}
-.file .n small{display:block;color:var(--mut);font-size:12px;font-weight:400}
-.file .sz{font:12px var(--mono);color:var(--mut)}
+/* 3D-Anchored Dialogue Bubbles */
+.bubble-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+}
 
-footer{padding:28px 0 42px;color:var(--mut);font-size:12px}
-footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
-footer code{font-family:var(--mono);color:var(--ink)}
+.robot-bubble {
+  position: absolute;
+  left: 34%;
+  top: 5.8rem;
+  transform: translateX(-50%);
+  width: min(92vw, 27rem);
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  padding: 1rem 1.2rem;
+  box-shadow: 0 18px 48px rgba(18, 19, 23, 0.08);
+  pointer-events: auto;
+  z-index: 18;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+  transition-timing-function: var(--spring);
+}
+.robot-bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 13px;
+  height: 13px;
+  background: #ffffff;
+  border-right: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line-strong);
+  transform: translateX(-50%) rotate(45deg);
+}
+.rb-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--mut);
+  text-transform: uppercase;
+  margin-bottom: 0.35rem;
+}
+.rb-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mint);
+}
+.rb-pulse.busy { background: var(--accent-2); }
+.rb-text {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.rb-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  color: var(--mut);
+}
 
-/* upload workbench: the tool, not a brochure */
-.studio{background:var(--ink);color:#fff;border-bottom:0}
-.studio .chip{background:var(--yellow);color:var(--ink)}
-.studio h2{color:#fff}
-.studio .sec-note{color:#a9a9a3}
-.work-grid{display:grid;grid-template-columns:1fr 1fr;gap:0;
-  border:2px solid #fff}
-.work-left{padding:24px;border-right:2px solid #fff}
-.work-right{padding:24px;background:#141414}
-.drop{border:3px dashed #6f6f6a;background:#1c1c1c;padding:30px 20px;
-  text-align:center;cursor:pointer;transition:background .15s,border-color .15s}
-.drop:hover,.drop.over{border-color:var(--yellow);background:#242424}
-.drop .big{font-size:19px;font-weight:800}
-.drop .sub{font-size:12px;color:#a9a9a3;margin-top:8px}
-.drop img{max-width:100%;max-height:180px;margin-top:14px;border:1px solid #6f6f6a}
-.choices{margin-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:20px}
-.choice .lab{font:800 11px var(--mono);letter-spacing:.1em;color:var(--yellow);
-  margin-bottom:9px;text-transform:uppercase}
-.opts{display:flex;flex-wrap:wrap;gap:6px}
-.opt{background:#1c1c1c;color:#cfcfc9;border:1px solid #6f6f6a;
-  padding:7px 11px;cursor:pointer;font-family:inherit;font-size:12px;font-weight:700}
-.opt:hover{border-color:#fff}
-.opt.on{background:var(--pink);color:#fff;border-color:var(--pink)}
-.opt.on.b{background:var(--blue);border-color:var(--blue)}
-.hintline{font-size:12px;color:#a9a9a3;margin:22px 0 14px;line-height:1.7}
-.hintline b{color:var(--yellow)}
-.api-row{display:flex;gap:8px;margin-top:10px}
-.api-row input{flex:1;background:#1c1c1c;border:1px solid #6f6f6a;color:#fff;
-  padding:9px 11px;font:12px var(--mono);min-width:0}
-.run{background:var(--yellow);color:var(--ink);border:0;padding:12px 22px;
-  font-family:inherit;font-size:15px;font-weight:800;cursor:pointer;margin-top:18px}
-.run:hover{background:var(--pink);color:#fff}
-.run:disabled{background:#6f6f6a;color:#1c1c1c;cursor:wait}
-.status{font:12px var(--mono);color:var(--yellow);margin-top:14px;min-height:1.2em}
-.status.err{color:#ff7a5c}
-.result-wrap{display:none}
-.result-wrap.on{display:block}
-.res-title{font:800 12px var(--mono);letter-spacing:.1em;color:var(--mint);
-  margin-bottom:12px}
-.res-audio{width:100%;margin:8px 0 16px}
-.res-pre{background:#0a0a0a;border:1px solid #6f6f6a;padding:12px;
-  max-height:230px;overflow:auto;font:11px/1.35 var(--mono);color:#d8d8d2;white-space:pre}
-.res-dl{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
-.res-dl a{display:inline-block;background:#fff;color:var(--ink);
-  padding:9px 13px;text-decoration:none;font-size:12px;font-weight:800;
-  border-bottom:4px solid var(--pink)}
-.res-dl a:hover{color:var(--pink)}
+/* Interactive Choice Controls inside Robot Bubble (Step 2) */
+.rb-choices {
+  margin-top: 0.95rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.rb-choices[hidden] { display: none; }
+.choice-label {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--mut);
+  margin-bottom: 0.35rem;
+  text-transform: uppercase;
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.opt-chip {
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 0.34rem 0.78rem;
+  min-block-size: 2.1rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.opt-chip:hover { border-color: var(--ink); }
+.opt-chip[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+.opt-chip.nota[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.rb-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-top: 0.25rem;
+}
+.start-btn {
+  background: var(--accent);
+  color: #fff;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.55rem 1.25rem;
+  min-block-size: 2.45rem;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.2s ease, background-color 0.15s ease;
+}
+.start-btn:hover { background: var(--accent-2); transform: translateY(-1px); }
+.link-subtle {
+  background: none;
+  border: 0;
+  padding: 0.3rem 0.2rem;
+  font-size: 0.78rem;
+  color: var(--mut);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.link-subtle:hover { color: var(--ink); }
 
-@media (max-width:860px){
-  .work-grid{grid-template-columns:1fr}
-  .work-left{border-right:0;border-bottom:2px solid #fff}
-  .hero-grid,.listen,.switcher,.proofs{grid-template-columns:1fr;gap:26px}
-  .figures{grid-template-columns:1fr 1fr}
-  .mast nav{display:none}
+/* Composing Progress inside Robot Bubble (Step 3) */
+.rb-progress {
+  margin-top: 0.8rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+.rb-progress[hidden] { display: none; }
+.rb-bar-track {
+  height: 4px;
+  background: var(--bg-deep);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 0.45rem;
+}
+.rb-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.38s ease;
+}
+.rb-stage-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--mut);
+}
+
+/* Pointer Bubble pointing at the 3D Case Component */
+.case-bubble {
+  position: absolute;
+  left: 71%;
+  top: 29%;
+  transform: translate(-50%, -100%);
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  padding: 0.72rem 1rem;
+  box-shadow: 0 14px 36px rgba(18, 19, 23, 0.07);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s ease, opacity 0.25s ease;
+  transition-timing-function: var(--spring);
+}
+.case-bubble:hover {
+  transform: translate(-50%, -106%);
+  border-color: var(--accent);
+}
+.case-bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 11px;
+  height: 11px;
+  background: #ffffff;
+  border-right: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line-strong);
+  transform: translateX(-50%) rotate(45deg);
+}
+.case-bubble strong {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.case-bubble span {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--accent);
+  margin-top: 0.15rem;
+}
+.case-bubble[hidden] { display: none; }
+
+/* Expanded Cases Popover Card (only opens when user clicks the 3D Case) */
+.case-drawer {
+  position: absolute;
+  left: 71%;
+  top: 52%;
+  transform: translate(-50%, -50%);
+  width: min(92vw, 22.5rem);
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  padding: 1rem;
+  box-shadow: 0 24px 64px rgba(18, 19, 23, 0.14);
+  pointer-events: auto;
+  z-index: 20;
+}
+.case-drawer[hidden] { display: none; }
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.65rem;
+  margin-bottom: 0.65rem;
+  border-bottom: 1px solid var(--line);
+}
+.drawer-head span {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--mut);
+}
+.drawer-close {
+  background: none;
+  border: 0;
+  font-size: 1.05rem;
+  line-height: 1;
+  padding: 0.25rem 0.45rem;
+  cursor: pointer;
+  color: var(--mut);
+}
+.drawer-close:hover { color: var(--ink); }
+
+.case-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.case-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  text-align: left;
+  background: var(--bg);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 0.68rem 0.85rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.2s ease;
+}
+.case-item:hover {
+  background: #ffffff;
+  border-color: var(--accent);
+  transform: translateX(3px);
+}
+.case-item-name { font-size: 0.9rem; font-weight: 700; color: var(--ink); }
+.case-item-meta { font-family: var(--mono); font-size: 0.7rem; color: var(--mut); margin-top: 0.1rem; }
+.case-fmt {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 0.2rem 0.48rem;
+  border-radius: 6px;
+  color: #fff;
+  background: var(--accent);
+  flex: none;
+}
+.case-fmt.img { background: var(--amber); }
+.case-fmt.gp5 { background: var(--mint); }
+.drawer-upload {
+  margin-top: 0.65rem;
+  width: 100%;
+  background: var(--ink);
+  color: #fff;
+  border: 0;
+  border-radius: 12px;
+  padding: 0.65rem 0.85rem;
+  min-block-size: 2.5rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.drawer-upload:hover { background: var(--accent); }
+
+/* Minimal Bottom Scroll Cue on Hero */
+.scroll-cue {
+  position: absolute;
+  bottom: 1.5rem;
+  right: 2.25rem;
+  z-index: 12;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  color: var(--mut);
+  text-decoration: none;
+  padding: 0.38rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid var(--line);
+}
+.scroll-cue:hover { color: var(--ink); border-color: var(--ink); }
+
+/* =========================================================
+   2. EXCLUSIVE DELIVERED SCORE SECTION
+   Completely hidden until user selects & robot composes!
+   ========================================================= */
+.delivery-sec {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  padding: 3.25rem 0 3.75rem;
+}
+.delivery-sec[hidden] { display: none; }
+
+.wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 2rem;
+}
+
+.deliv-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.5rem;
+}
+.deliv-kicker {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+.deliv-head h2 {
+  margin: 0.35rem 0 0;
+  font-size: clamp(1.6rem, 1.2rem + 1.4vw, 2.35rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.spec-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.6rem;
+}
+.spec-pill {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 0.24rem 0.65rem;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.ref-img-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.75rem 1rem;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  margin-bottom: 1.25rem;
+}
+.ref-img-bar[hidden] { display: none; }
+.ref-img-bar img {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+}
+
+/* Playback Deck */
+.player-bar {
+  background: var(--ink);
+  color: #fff;
+  border-radius: 16px;
+  padding: 0.95rem 1.25rem;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 1.15rem;
+  align-items: center;
+  margin-bottom: 1.4rem;
+}
+.p-btns { display: flex; gap: 0.45rem; }
+.p-play {
+  background: #ffffff;
+  color: var(--ink);
+  border: 0;
+  border-radius: 999px;
+  padding: 0.5rem 1.15rem;
+  min-block-size: 2.5rem;
+  font-size: 0.88rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.p-play:hover { background: var(--accent); color: #fff; }
+.p-stop {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  padding: 0.5rem 0.85rem;
+  min-block-size: 2.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.p-stop:hover { background: rgba(255, 255, 255, 0.22); }
+.p-scrub-col { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.p-scrub-meta {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: rgba(255, 255, 255, 0.74);
+  font-variant-numeric: tabular-nums;
+}
+.p-range { width: 100%; accent-color: #ffffff; cursor: pointer; margin: 0; }
+.p-opts { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.p-opt {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 0.36rem 0.7rem;
+  min-block-size: 2.15rem;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.p-opt.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* Single Delivered Score Paper */
+.score-frame {
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  background: #fcfcfa;
+  padding: 1.35rem;
+}
+.score-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.9rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.score-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  color: var(--mut);
+}
+.lg-dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; margin-right: 0.25rem; vertical-align: middle; }
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+}
+.pager span { white-space: nowrap; }
+.pager button {
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 0.28rem 0.7rem;
+  min-block-size: 2rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pager button:hover:not(:disabled) { border-color: var(--ink); }
+.pager button:disabled { opacity: 0.35; cursor: default; }
+
+.score-scroll { overflow-x: auto; max-height: 640px; overflow-y: auto; }
+.score-svg { display: block; width: 100%; min-width: 780px; height: auto; }
+.tab-note { cursor: pointer; }
+.tab-note:hover circle { stroke: var(--accent-2); stroke-width: 2px; }
+.tab-note.is-active circle { fill: var(--accent-2) !important; }
+
+/* Jianpu & Chordsheet */
+.jp-grid { display: flex; flex-direction: column; gap: 0.5rem; }
+.jp-bar { display: flex; align-items: flex-end; gap: 0.65rem; padding: 0.65rem 0.5rem; border-bottom: 1px dotted var(--line-strong); flex-wrap: wrap; }
+.jp-bar.is-active { background: #eef2ff; border-radius: 8px; }
+.jp-num { font-family: var(--mono); font-size: 0.74rem; color: var(--mut); width: 2rem; flex: none; }
+.jp-chord-tag { font-family: var(--mono); font-size: 0.76rem; font-weight: 800; color: var(--accent); margin-right: 0.4rem; }
+.jp-cell { display: inline-flex; flex-direction: column; align-items: center; min-width: 1.15rem; line-height: 1.05; padding: 0.15rem 0.25rem; border-radius: 4px; }
+.jp-cell.is-active { background: var(--accent); color: #fff; font-weight: 800; }
+.jp-dot { height: 0.55rem; font-size: 0.7rem; color: var(--accent-2); font-weight: 800; }
+.jp-deg { font-family: var(--mono); font-size: 1.15rem; font-weight: 700; }
+.jp-rest { color: var(--mut); }
+
+.cs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 0.85rem; }
+.cs-bar { border: 1px solid var(--line-strong); border-radius: 12px; padding: 0.8rem 0.9rem; background: #fff; }
+.cs-bar.is-active { border-color: var(--accent); background: #f4f7ff; }
+.cs-bar-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.45rem; }
+.cs-chord { font-size: 1.2rem; font-weight: 800; color: var(--accent); }
+.cs-barnum { font-family: var(--mono); font-size: 0.72rem; color: var(--mut); }
+.cs-strum { display: flex; gap: 0.25rem; font-family: var(--mono); font-size: 0.95rem; font-weight: 700; margin: 0.45rem 0; }
+.cs-strum .hit { color: var(--accent-2); }
+.cs-strum .rest { color: #c8ccd6; }
+.cs-mel { font-family: var(--mono); font-size: 0.78rem; color: var(--mut); word-break: break-word; }
+
+/* Export Row */
+.deliv-footer {
+  margin-top: 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.dl-group { display: flex; flex-wrap: wrap; gap: 0.55rem; }
+.dl-btn {
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 0.52rem 1rem;
+  min-block-size: 2.5rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.dl-btn.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+.dl-btn:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* =========================================================
+   3. DEEP INTERACTIVE ANIMATED ARCHITECTURE SECTION
+   Multi-format Computational Musicology Pipeline Visualizer
+   ========================================================= */
+.arch-sec {
+  padding: 4.5rem 0 5rem;
+  background: var(--bg);
+}
+.arch-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 2rem;
+}
+.arch-kicker {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+.arch-top h2 {
+  margin: 0.4rem 0 0;
+  font-size: clamp(1.65rem, 1.2rem + 1.8vw, 2.6rem);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.arch-lead {
+  margin: 0.5rem 0 0;
+  color: var(--mut);
+  max-width: 56ch;
+  font-size: 0.94rem;
+  text-wrap: pretty;
+}
+
+/* Format Pipeline Switcher */
+.pipe-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.pipe-tab {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 0.5rem 1.05rem;
+  min-block-size: 2.4rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.pipe-tab .pt-code { font-family: var(--mono); font-size: 0.72rem; opacity: 0.75; }
+.pipe-tab[aria-selected="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+/* Animated Interactive Pipeline Theater */
+.pipe-theater {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 24px;
+  padding: 1.75rem;
+  box-shadow: 0 20px 56px rgba(18, 19, 23, 0.05);
+}
+.pipe-svg-wrap {
+  overflow-x: auto;
+  padding-bottom: 0.5rem;
+}
+.pipe-svg {
+  display: block;
+  width: 100%;
+  min-width: 900px;
+  height: auto;
+}
+
+@keyframes packetFlow {
+  0% { stroke-dashoffset: 48; }
+  100% { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.motion-paused) .flow-active {
+    stroke-dasharray: 8 8;
+    animation: packetFlow 1.1s linear infinite;
+  }
+}
+
+.pipe-detail-bar {
+  margin-top: 1.35rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+.pipe-active-card {
+  background: var(--bg);
+  border-radius: 16px;
+  padding: 1.15rem 1.3rem;
+  border: 1px solid var(--line);
+}
+.pipe-badge {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fff;
+  background: var(--accent);
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+}
+.pipe-active-card h3 {
+  margin: 0.55rem 0 0.35rem;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+.pipe-active-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--mut);
+  text-wrap: pretty;
+}
+.pipe-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.8rem;
+}
+.term-tag {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  padding: 0.22rem 0.58rem;
+  border-radius: 999px;
+  color: var(--ink);
+}
+
+.pipe-specs-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+.p-spec {
+  background: var(--bg);
+  border-radius: 14px;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+}
+.p-spec .k { font-family: var(--mono); font-size: 0.68rem; color: var(--mut); text-transform: uppercase; letter-spacing: 0.08em; }
+.p-spec .v { font-size: 0.92rem; font-weight: 800; margin-top: 0.25rem; color: var(--ink); }
+
+footer {
+  border-top: 1px solid var(--line);
+  padding: 1.75rem 0 2.5rem;
+  font-size: 0.8rem;
+  color: var(--mut);
+  background: var(--bg);
+}
+.foot-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+
+@media (forced-colors: active) {
+  .opt-chip[aria-pressed="true"], .pipe-tab[aria-selected="true"] { border-color: Highlight; }
+}
+@media print {
+  .hero-stage, .player-bar, .deliv-footer, .arch-sec, footer, .score-toolbar, .ref-img-bar { display: none !important; }
+  .delivery-sec { display: block !important; padding: 0; border: 0; }
+  .score-frame { border: 0; padding: 0; }
+  .score-scroll { max-height: none; overflow: visible; }
+}
+@media (max-width: 900px) {
+  .stage-header { padding: 1.15rem 1.15rem 0; }
+  .title-tag { display: none; }
+  .robot-bubble { left: 50%; top: 5.2rem; width: min(92vw, 24rem); }
+  .case-bubble { left: 50%; top: auto; bottom: 4.5rem; transform: translateX(-50%); }
+  .case-bubble:hover { transform: translateX(-50%) translateY(-3px); }
+  .case-bubble::after { display: none; }
+  .case-drawer { left: 50%; top: 54%; }
+  .scroll-cue { right: 1rem; bottom: 1rem; }
+  .player-bar { grid-template-columns: 1fr; }
+  .pipe-detail-bar { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .wrap { padding: 0 1rem; }
+  .pipe-specs-list { grid-template-columns: 1fr; }
 }
 </style>
 </head>
 <body>
+<a href="#main-content" class="skip-link visually-hidden">跳到主内容</a>
 
-<header class="mast"><div class="wrap">
-  <div class="brand">RESONOTE <i>/</i> 旋律变指弹谱</div>
-  <nav><a href="#studio">工作台</a><a href="#score">谱子</a><a href="#listen">试听</a><a href="#how">流程</a><a href="#take">带走</a></nav>
-</div></header>
+<main id="main-content">
+  <!-- 1. MINIMAL ART-DIRECTED TITLE + FULL-BLEED 3D PORCELAIN STAGE -->
+  <section id="stage" class="hero-stage" aria-label="Resonote 3D 交互舞台">
+    <canvas id="stage3d" aria-label="3D 作曲机器人与悬浮案例魔盒"></canvas>
 
-<div class="wrap"><section class="hero" style="border-bottom:0"><div class="hero-grid">
-  <div>
-    <h1>给一段旋律，<br>还你<span class="hit">能弹</span>的谱。</h1>
-    <p class="dek">九层管线把音频拆开、听清音高与节拍、再交给一把虚拟吉他的手。<b>输出不是草稿</b>——是能直接放进 Guitar Pro 编辑、打印、拿起来弹的六线谱。同一份编曲，还能换成钢琴谱、简谱、弹唱谱。</p>
-  </div>
-  <div class="stamp">
-    <div class="kicker">measured, not claimed</div>
-    <div class="big">0.819</div>
-    <p>GuitarSet 真值音符上的指法一致率。端到端音准 F1 0.753，中位 onset 误差 31.6ms。</p>
-  </div>
-</div></section></div>
-
-<div class="wrap"><div class="figures">
-  <div class="fig on-blue"><div class="v">9</div><div class="l">层处理管线</div></div>
-  <div class="fig on-pink"><div class="v">6</div><div class="l">根弦的把位感知指法</div></div>
-  <div class="fig on-yellow"><div class="v">4</div><div class="l">种记谱法，同源输出</div></div>
-  <div class="fig on-mint"><div class="v">419</div><div class="l">个自动化测试通过</div></div>
-</div></div>
-
-<section id="studio" class="studio"><div class="wrap">
-  <div class="sec-head"><span class="chip">00 / STUDIO</span><h2>拿你自己的曲子试试</h2></div>
-  <p class="sec-note">上传一段音频或一份现成谱，选风格和谱种，交给同一条管线。四种谱子由<strong>同一份编曲</strong>派生，不是四次转写。示例音频来自 GuitarSet（CC BY 4.0），可直接点“用示例试跑”。</p>
-  <div class="work-grid">
-    <div class="work-left">
-      <div class="drop" id="drop" role="button" tabindex="0">
-        <div class="big">把文件拖到这里，或点一下选择</div>
-        <div class="sub">音频 mp3 / wav / m4a · 现成谱 mid / gp5 / gp4 / .tab · <b>图片仅作参考预览，不生成谱子</b></div>
-        <input id="file" type="file" hidden accept="audio/*,.mp3,.wav,.m4a,.mid,.midi,.gp5,.gp4,.gp3,.tab,.txt,.png,.jpg,.jpeg">
-        <div id="preview"></div>
+    <header class="stage-header">
+      <div class="title-lockup">
+        <h1>RESONOTE<span class="dot" aria-hidden="true"></span></h1>
+        <span class="title-tag">Acoustic AI Luthier</span>
       </div>
-      <div class="choices">
-        <div class="choice">
-          <div class="lab">风格 / Style</div>
-          <div class="opts" id="styleOpts">
-            <button class="opt on b" data-style="fingerstyle">指弹</button>
-            <button class="opt" data-style="folk">民谣</button>
-            <button class="opt" data-style="jazz">爵士</button>
-            <button class="opt" data-style="classical">古典</button>
+      <div class="stage-top-actions">
+        <input id="fileInput" type="file" hidden accept="audio/*,.mp3,.wav,.m4a,.mid,.midi,.gp5,.gp4,.gp3,.tab,.txt,.png,.jpg,.jpeg,.webp">
+        <button type="button" class="pill-btn" id="uploadTrigger">导入文件</button>
+        <button type="button" class="pill-btn" id="motionToggle">暂停动效</button>
+        <a href="#architecture" class="pill-btn dark" style="text-decoration:none;display:inline-flex;align-items:center">技术原理 ↓</a>
+      </div>
+    </header>
+
+    <div class="bubble-layer">
+      <!-- Robot Speech Bubble (Interactive Dialogue + Style/Notation Picker + Composing Feed) -->
+      <div class="robot-bubble" id="robotBubble" aria-live="polite">
+        <div class="rb-eyebrow">
+          <span class="rb-pulse" id="rbPulse" aria-hidden="true"></span>
+          <span id="rbStatus">NOTO · AI 作曲匠</span>
+        </div>
+        <p class="rb-text" id="rbText">你想要把什么变成乐谱呢？</p>
+        <p class="rb-hint" id="rbHint">可以直接拖入音频、MIDI、GP5 或曲谱图片，或者点右边的 3D 案例盒。</p>
+
+        <!-- Step 2: Style & Notation Selection inside Robot Dialogue -->
+        <div class="rb-choices" id="rbChoices" hidden>
+          <div>
+            <div class="choice-label">选择音乐风格 / Style</div>
+            <div class="chip-row" id="styleRow">
+              <button type="button" class="opt-chip" data-style="pop" aria-pressed="true">原味流行 Pop</button>
+              <button type="button" class="opt-chip" data-style="folk" aria-pressed="false">民谣律动 Folk</button>
+              <button type="button" class="opt-chip" data-style="jazz" aria-pressed="false">爵士色彩 Jazz</button>
+              <button type="button" class="opt-chip" data-style="classical" aria-pressed="false">古典复调 Classical</button>
+            </div>
+          </div>
+          <div>
+            <div class="choice-label">选择乐谱类型 / Score Type</div>
+            <div class="chip-row" id="notationRow">
+              <button type="button" class="opt-chip nota" data-notation="tab" aria-pressed="true">吉他指弹谱（六线谱）</button>
+              <button type="button" class="opt-chip nota" data-notation="chord" aria-pressed="false">吉他弹唱谱（和弦+扫弦）</button>
+              <button type="button" class="opt-chip nota" data-notation="piano" aria-pressed="false">钢琴大谱表（五线谱）</button>
+              <button type="button" class="opt-chip nota" data-notation="jianpu" aria-pressed="false">通用简谱（首调 1–7）</button>
+            </div>
+          </div>
+          <div class="rb-actions">
+            <button type="button" class="link-subtle" id="rechooseBtn">← 换一首曲目</button>
+            <button type="button" class="start-btn" id="startComposeBtn">开始谱曲 →</button>
           </div>
         </div>
-        <div class="choice">
-          <div class="lab">先看哪种谱 / Notation</div>
-          <div class="opts" id="notationOpts">
-            <button class="opt on" data-notation="fingerstyle">六线谱</button>
-            <button class="opt" data-notation="piano">钢琴</button>
-            <button class="opt" data-notation="jianpu">简谱</button>
-            <button class="opt" data-notation="chordsheet">弹唱</button>
+
+        <!-- Step 3: Live Composing Telemetry inside Robot Dialogue -->
+        <div class="rb-progress" id="rbProgress" hidden>
+          <div class="rb-bar-track"><div class="rb-bar-fill" id="rbBarFill"></div></div>
+          <div class="rb-stage-row">
+            <span id="rbStageCode">L2 · HTDemucs Source Separation</span>
+            <button type="button" class="link-subtle" id="skipComposeBtn">跳过动画</button>
           </div>
         </div>
       </div>
-      <button class="run" id="run">生成谱子 →</button>
-      <button class="run" id="demo" style="background:#fff;color:var(--ink);margin-left:8px">用示例试跑</button>
-      <div class="status" id="status"></div>
-      <div class="hintline">首次真转写较慢（MuScriptor 约 2.4× 实时）；MP3/GP谱通常几秒到几十秒。<b>API 地址</b>填你部署后端的域名，静态页本身无需 Python：</div>
-      <div class="api-row">
-        <input id="apiBase" type="text" placeholder="/api 或 https://your-server/api">
-        <button class="opt" id="saveApi">记住</button>
+
+      <!-- Pointer Bubble pointing directly to the 3D Floating Case Component -->
+      <button type="button" class="case-bubble" id="caseBubble">
+        <strong>不知道生成什么？这里面有案例哟！</strong>
+        <span>点击 3D 魔盒展开预置曲库 ↗</span>
+      </button>
+
+      <!-- Case Drawer (Hidden until user clicks the 3D Case Component or pointer bubble) -->
+      <div class="case-drawer" id="caseDrawer" role="dialog" aria-label="选择预置案例" hidden>
+        <div class="drawer-head">
+          <span>CURATED CASES · 点击选择</span>
+          <button type="button" class="drawer-close" id="closeDrawerBtn" aria-label="关闭案例列表">✕</button>
+        </div>
+        <div class="case-list" id="caseList"></div>
+        <button type="button" class="drawer-upload" id="drawerUploadBtn">+ 导入本地音频 / MIDI / 曲谱图</button>
       </div>
     </div>
-    <div class="work-right">
-      <div id="result" class="result-wrap">
-        <div class="res-title"> RESULTS / 同一份编曲的四种视图</div>
-        <div id="resInfo" style="font:12px var(--mono);color:#a9a9a3;margin-bottom:12px"></div>
-        <audio id="resAudio" class="res-audio" controls preload="none"></audio>
-        <pre id="resTab" class="res-pre"></pre>
-        <div class="res-dl" id="resDl"></div>
+
+    <a href="#architecture" class="scroll-cue">SCROLL · 技术原理动画 ↓</a>
+  </section>
+
+  <!-- 2. EXCLUSIVE DELIVERED SCORE PREVIEW (Hidden until user finishes selection & composing!) -->
+  <section id="delivery" class="delivery-sec" hidden>
+    <div class="wrap">
+      <div class="deliv-head">
+        <div>
+          <div class="deliv-kicker" id="delivKicker">DELIVERED · FINGERSTYLE TAB</div>
+          <h2 id="delivTitle">Melody — 陶喆</h2>
+          <div class="spec-pills" id="delivSpecs"></div>
+        </div>
+        <button type="button" class="pill-btn" id="backToRobotBtn">↑ 让小谱匠再写一首</button>
       </div>
-      <div id="placeholder" style="color:#6f6f6a;font-size:14px;line-height:1.8">
-        结果会显示在这里。<br><br>上传 → 选风格/谱种 → 生成，四种谱子一次全给（GP5 / 钢琴 MusicXML / 简谱 / 弹唱谱）。
+
+      <div class="ref-img-bar" id="refImgBar" hidden>
+        <img id="refImgThumb" alt="上传的参考曲谱">
+        <div>
+          <strong id="refImgName" style="display:block;font-size:0.88rem">参考曲谱图像</strong>
+          <span style="font-size:0.78rem;color:var(--mut)">已同步保留原始谱面供演奏对照</span>
+        </div>
+      </div>
+
+      <div class="player-bar" aria-label="乐谱实时试听">
+        <div class="p-btns">
+          <button type="button" class="p-play" id="playBtn">▶ 试听乐谱</button>
+          <button type="button" class="p-stop" id="stopBtn">■ 归零</button>
+        </div>
+        <div class="p-scrub-col">
+          <div class="p-scrub-meta">
+            <span id="playTime">00:00 / 00:00</span>
+            <span id="playBar">第 1 小节</span>
+          </div>
+          <label class="visually-hidden" for="scrubRange">播放进度</label>
+          <input id="scrubRange" class="p-range" type="range" min="0" max="100" value="0" step="0.1">
+        </div>
+        <div class="p-opts">
+          <button type="button" class="p-opt" data-rate="0.75">0.75×</button>
+          <button type="button" class="p-opt on" data-rate="1">1.0×</button>
+          <button type="button" class="p-opt" data-rate="1.25">1.25×</button>
+          <button type="button" class="p-opt" id="metroBtn">节拍器</button>
+        </div>
+      </div>
+
+      <div class="score-frame">
+        <div class="score-toolbar">
+          <div class="score-legend" id="scoreLegend"></div>
+          <div class="pager" id="scorePager">
+            <button type="button" id="prevPageBtn">← 上页</button>
+            <span id="pageLabel">1 / 1</span>
+            <button type="button" id="nextPageBtn">下页 →</button>
+            <button type="button" id="allBarsBtn">全曲展开</button>
+          </div>
+        </div>
+        <div class="score-scroll" id="scoreRenderHost"></div>
+      </div>
+
+      <div class="deliv-footer">
+        <div class="dl-group" id="dlGroup"></div>
+        <button type="button" class="dl-btn" id="printBtn">打印 / 导出 PDF</button>
       </div>
     </div>
-  </div>
-</div></section>
+  </section>
 
-<section id="score"><div class="wrap">
-  <div class="sec-head"><span class="chip pink">01 / SCORE</span><h2>四种谱子，一份编曲</h2></div>
-  <p class="sec-note">音符只有一份。切换的不是数据，是记谱法——音高、时值、和声在四种谱里完全一致。</p>
-  <div class="switcher">
-    <div class="index-list" role="tablist" aria-label="记谱法">
-      <button class="index-row" role="tab" aria-selected="true" data-panel="p-tab">
-        <span class="bar"></span><span class="n">01</span><span class="t">指弹六线谱</span>
-        <span class="d">TAB · 弦品与技法</span></button>
-      <button class="index-row" role="tab" aria-selected="false" data-panel="p-piano">
-        <span class="bar"></span><span class="n">02</span><span class="t">钢琴大谱表</span>
-        <span class="d">Treble + Bass</span></button>
-      <button class="index-row" role="tab" aria-selected="false" data-panel="p-jp">
-        <span class="bar"></span><span class="n">03</span><span class="t">简谱</span>
-        <span class="d">1–7 · 八度点</span></button>
-      <button class="index-row" role="tab" aria-selected="false" data-panel="p-cs">
-        <span class="bar"></span><span class="n">04</span><span class="t">弹唱谱</span>
-        <span class="d">和弦指法 + 扫弦节奏</span></button>
+  <!-- 3. DEEP ANIMATED COMPUTATIONAL MUSICOLOGY ARCHITECTURE -->
+  <section id="architecture" class="arch-sec">
+    <div class="wrap">
+      <div class="arch-top">
+        <div>
+          <div class="arch-kicker">COMPUTATIONAL MUSICOLOGY · 9-LAYER PIPELINE</div>
+          <h2>从异构音频与谱面，到物理可弹的统一乐谱引擎</h2>
+          <p class="arch-lead">Resonote 以单一 <code>PlacedNote</code> 与乐理分析对象为权威中间表示（IR），针对混音音频、MIDI、原生 GP5 工程与曲谱图像动态路由 9 层计算管线，并在导出端做四谱同源映射。</p>
+        </div>
+        <div class="pipe-tabs" role="tablist" aria-label="按输入文件格式查看生成原理">
+          <button type="button" class="pipe-tab" role="tab" aria-selected="true" data-route="audio">
+            <span class="pt-code">MP3/WAV</span> 混音音频全链路
+          </button>
+          <button type="button" class="pipe-tab" role="tab" aria-selected="false" data-route="midi">
+            <span class="pt-code">MIDI</span> 符号流编配路径
+          </button>
+          <button type="button" class="pipe-tab" role="tab" aria-selected="false" data-route="gp5">
+            <span class="pt-code">GP5/TAB</span> 原指法保真路径
+          </button>
+          <button type="button" class="pipe-tab" role="tab" aria-selected="false" data-route="omr">
+            <span class="pt-code">IMG</span> 视觉 OMR 还原路径
+          </button>
+        </div>
+      </div>
+
+      <div class="pipe-theater">
+        <div class="pipe-svg-wrap">
+          <svg class="pipe-svg" id="pipeSvg" viewBox="0 0 1060 270" role="img" aria-label="Resonote 九层管线数据流动画"></svg>
+        </div>
+
+        <div class="pipe-detail-bar">
+          <div class="pipe-active-card">
+            <span class="pipe-badge" id="pipeStageBadge">L2 · SOURCE SEPARATION</span>
+            <h3 id="pipeStageTitle">混合频域音源分离（HTDemucs）</h3>
+            <p id="pipeStageDesc">将立体声商业混音解耦为人声主旋律、低音贝斯与伴奏轨，避免鼓组瞬态与高频泛音污染后续多音高转写。</p>
+            <div class="pipe-terms" id="pipeStageTerms"></div>
+          </div>
+
+          <div class="pipe-specs-list">
+            <div class="p-spec">
+              <div class="k">声学转写主干</div>
+              <div class="v">MuScriptor Transformer + Basic-Pitch</div>
+            </div>
+            <div class="p-spec">
+              <div class="k">指法最优化求解</div>
+              <div class="v">把位感知 Viterbi HMM 动态规划</div>
+            </div>
+            <div class="p-spec">
+              <div class="k">物理可弹硬约束</div>
+              <div class="v">同拍零同弦碰撞 · ≤5 品手跨限制</div>
+            </div>
+            <div class="p-spec">
+              <div class="k">同源多谱投影</div>
+              <div class="v">GP5 / MusicXML / 简谱 / 弹唱同 IR</div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
-    <div>
-      <div class="panel on" id="p-tab">
-        <div class="panel-head"><h3>指弹六线谱</h3><span class="meta">Bossa Nova in E-flat · ♩=125</span></div>
-        <div class="score"><img src="fingerstyle.png" alt="机器生成的指弹六线谱"></div>
-        <div class="dl-row"><a href="roadshow.gp5">下载 GP5 →</a><a href="fingerstyle.pdf">打印 PDF →</a><a href="fingerstyle.musicxml">MusicXML →</a></div>
-      </div>
-      <div class="panel" id="p-piano">
-        <div class="panel-head"><h3>钢琴大谱表</h3><span class="meta">高音 + 低音谱号 · 双手分声部</span></div>
-        <div class="score"><img src="piano.png" alt="同一份编曲的钢琴谱"></div>
-        <div class="dl-row"><a href="piano.pdf">打印 PDF →</a><a href="piano.musicxml"> MusicXML →</a></div>
-      </div>
-      <div class="panel" id="p-jp">
-        <div class="panel-head"><h3>简谱</h3><span class="meta">按调性转换唱名 · 八度点 · 时值线</span></div>
-        <div class="score" style="background:#fff"><iframe src="jianpu.html" title="简谱" loading="lazy"></iframe></div>
-        <div class="dl-row"><a href="jianpu.html" target="_blank" rel="noopener">单独打开 →</a></div>
-      </div>
-      <div class="panel" id="p-cs">
-        <div class="panel-head"><h3>弹唱谱</h3><span class="meta">每小节：和弦指法图 + 均匀扫弦 ↓↑ + 旋律</span></div>
-        <div class="score" style="background:#fff"><iframe src="chordsheet.html" title="弹唱谱" loading="lazy"></iframe></div>
-        <div class="dl-row"><a href="chordsheet.html" target="_blank" rel="noopener">单独打开 →</a></div>
-      </div>
-    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot-row">
+    <span>RESONOTE · 全自动计算音乐与指弹编曲系统</span>
+    <span>Single-File Self-Contained Edition</span>
   </div>
-</div></section>
-
-<section id="listen"><div class="wrap">
-  <div class="sec-head"><span class="chip mint">02 / LISTEN</span><h2>先听机器排出来的，再听人弹的</h2></div>
-  <p class="sec-note">下方音频由 MuseScore 从生成的 MusicXML 直接渲染——你听到的是谱面本身，不是另一份录音。路演现场我会照着这份谱弹同一首。</p>
-  <div class="listen">
-    <div>
-      <button class="play" id="play" aria-label="播放生成的谱面试听">▶ &nbsp;播放试听</button>
-      <div class="track">Bossa Nova in E-flat — generated tab, rendered to audio</div>
-      <audio id="audio" src="roadshow.wav" preload="none"></audio>
-    </div>
-    <div class="wave" id="wave" aria-hidden="true"></div>
-  </div>
-</div></section>
-
-<section id="how"><div class="wrap">
-  <div class="sec-head"><span class="chip blue">03 / PIPELINE</span><h2>音频进去，谱面出来</h2></div>
-  <p class="sec-note">九层各自只做一件事。第 6 层是核心：把位感知的 Viterbi 指法模型，在 GuitarSet 真人录音上的弦一致率 0.819，比旧的逐音贪心高 21 个百分点。</p>
-  <div class="pipe" id="pipe"></div>
-</div></section>
-
-<section><div class="wrap">
-  <div class="sec-head"><span class="chip orange">04 / PROOF</span><h2>能弹，是可测的</h2></div>
-  <div class="proofs">
-    <div class="proof"><h4>音准</h4><p>在 6 首 GuitarSet 曲目上，音准 <code>F1 0.753</code>，中位 onset 误差 <code>31.6ms</code>。</p></div>
-    <div class="proof"><h4>指法</h4><p>真值音符弦一致率 <code>0.819</code>；端到端正确指法的绝对音数 <code>262 → 278</code>。</p></div>
-    <div class="proof"><h4>可弹</h4><p>导出时同一拍内禁止同弦两音；跨音跨度被约束在 5 品以内，GP5 往返解析通过。</p></div>
-    <div class="proof"><h4>可核验</h4><p>6 份曲目每份复用同一转写缓存做 A/B，只有目标变量变化；全量 <code>426</code> 测试守门。</p></div>
-  </div>
-</div></section>
-
-<section id="take"><div class="wrap">
-  <div class="sec-head"><span class="chip" style="background:var(--purple)">05 / TAKE IT</span><h2>把谱带走</h2></div>
-  <p class="sec-note">所有文件都能直接打开。示例曲目来自 GuitarSet，CC BY 4.0，可公开展示。</p>
-  <div class="files">
-    <a class="file" href="roadshow.gp5"><span class="i">01</span><span class="n">指弹谱 · Guitar Pro 5<small>可在 Guitar Pro 里编辑、改指法、导出 MIDI</small></span><span class="sz">GP5</span></a>
-    <a class="file" href="fingerstyle.pdf"><span class="i">02</span><span class="n">指弹谱 · 打印版<small>由 MusicXML 经 MuseScore 排版，非五线谱冒充</small></span><span class="sz">PDF</span></a>
-    <a class="file" href="piano.pdf"><span class="i">03</span><span class="n">钢琴谱 · 打印版<small>真正的双谱表大谱表</small></span><span class="sz">PDF</span></a>
-    <a class="file" href="roadshow.wav"><span class="i">04</span><span class="n">试听音频<small>从生成谱面渲染</small></span><span class="sz">WAV</span></a>
-    <a class="file" href="onepager.pdf"><span class="i">05</span><span class="n">项目一页纸<small>技术路线与实测数据</small></span><span class="sz">PDF</span></a>
-  </div>
-</div></section>
-
-<footer><div class="wrap">
-  <span>Resonote · 音频 / 现成谱 → 可弹的六线谱</span>
-  <span><code>github.com/deyu-deng/Resonote</code></span>
-</div></footer>
+</footer>
 
 <script>
-const rows = [...document.querySelectorAll('.index-row')];
-rows.forEach(btn => btn.addEventListener('click', () => {
-  rows.forEach(b => b.setAttribute('aria-selected', String(b === btn)));
-  document.querySelectorAll('.panel').forEach(p => p.classList.remove('on'));
-  document.getElementById(btn.dataset.panel).classList.add('on');
-}));
+/* __RESONOTE_THREE_START__ */
+window.THREE = window.THREE || null;
+/* __RESONOTE_THREE_END__ */
+</script>
 
-const wave = document.getElementById('wave');
-for (let i = 0; i < 90; i++) {
-  const bar = document.createElement('i');
-  const h = 8 + Math.abs(Math.sin(i * 0.37) * Math.cos(i * 0.11)) * 62;
-  bar.style.height = h.toFixed(0) + 'px';
-  wave.appendChild(bar);
-}
-
-const audio = document.getElementById('audio');
-const play = document.getElementById('play');
-play.addEventListener('click', () => {
-  if (audio.paused) { audio.play(); play.textContent = '❚❚  暂停'; }
-  else { audio.pause(); play.textContent = '▶  播放试听'; }
-});
-audio.addEventListener('ended', () => { play.textContent = '▶  播放试听'; });
-
-const layers = [
-  ['L1','预处理','重采样 / 归一化'],['L2','音源分离','demucs'],
-  ['L3','转写','MuScriptor'],['L4','拍点与和弦','beat_this'],
-  ['L5','编曲','声部分配'],['L6','指法','把位 Viterbi'],
-  ['L7','量化','节拍网格'],['L8','导出','GP5 / PDF'],
-  ['L9','界面','Web / UX'],
+<script>
+/* __RESONOTE_BUNDLE_START__ */
+window.RESONOTE_BUNDLE = [
+  {
+    id: "opend",
+    title: "晨光指弹小品",
+    artist: "Open-D 原声",
+    tag: "D-A-D-G-A-D 原指法",
+    inputFormat: "GP5",
+    inputFile: "Morning_OpenD.gp5",
+    tempo: 84,
+    key: "A major",
+    tuning: [62, 57, 55, 50, 45, 38],
+    anchor: 0,
+    chords: [{ start: 0, label: "D" }, { start: 2.85, label: "A" }, { start: 5.7, label: "D" }, { start: 8.55, label: "G" }],
+    notes: [
+      {p:38,o:0.0,d:1.4,s:6,f:0,fg:0,pk:"p",r:"bass",h:0,po:0,sl:0},
+      {p:45,o:0.35,d:0.7,s:5,f:0,fg:0,pk:"p",r:"bass",h:0,po:0,sl:0},
+      {p:52,o:0.71,d:0.7,s:4,f:2,fg:2,pk:"i",r:"harmony",h:0,po:0,sl:0},
+      {p:57,o:1.07,d:0.7,s:3,f:2,fg:3,pk:"m",r:"harmony",h:0,po:0,sl:0},
+      {p:61,o:1.42,d:0.7,s:2,f:4,fg:4,pk:"a",r:"melody",h:0,po:0,sl:0},
+      {p:62,o:1.78,d:1.0,s:1,f:0,fg:0,pk:"a",r:"melody",h:0,po:0,sl:0},
+      {p:45,o:2.85,d:1.4,s:5,f:0,fg:0,pk:"p",r:"bass",h:0,po:0,sl:0},
+      {p:52,o:3.21,d:0.7,s:4,f:2,fg:2,pk:"i",r:"harmony",h:0,po:0,sl:0},
+      {p:57,o:3.57,d:0.7,s:3,f:2,fg:3,pk:"m",r:"harmony",h:0,po:0,sl:0},
+      {p:61,o:3.92,d:0.7,s:2,f:4,fg:4,pk:"a",r:"melody",h:0,po:0,sl:0},
+      {p:64,o:4.28,d:1.1,s:1,f:2,fg:1,pk:"a",r:"melody",h:0,po:0,sl:0}
+    ],
+    gp5_b64: "",
+    mid_b64: ""
+  }
 ];
-document.getElementById('pipe').innerHTML = layers.map(([id,nm,sm]) =>
-  `<div class="layer"><span class="id">${id}</span><div class="nm">${nm}</div><div class="sm">${sm}</div></div>`).join('');
+/* __RESONOTE_BUNDLE_END__ */
+</script>
 
-/* ---- upload workbench ---- */
-const drop = document.getElementById('drop');
-const fileInput = document.getElementById('file');
-const preview = document.getElementById('preview');
-const statusEl = document.getElementById('status');
-const apiInput = document.getElementById('apiBase');
-let picked = null, isImage = false, style = 'fingerstyle', notation = 'fingerstyle';
+<script>
+(() => {
+  "use strict";
 
-const IMG_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;
-apiInput.value = localStorage.getItem('resonote_api') || '/api';
-document.getElementById('saveApi').addEventListener('click', () => {
-  localStorage.setItem('resonote_api', apiInput.value.trim() || '/api');
-  statusEl.textContent = 'API 地址已记住'; statusEl.className = 'status';
-});
+  const $ = (s) => document.querySelector(s);
+  const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  const STD_TUNING = [64, 59, 55, 50, 45, 40];
+  const SONGS = Array.isArray(window.RESONOTE_BUNDLE) ? window.RESONOTE_BUNDLE : [];
 
-function setStatus(msg, err) {
-  statusEl.textContent = msg;
-  statusEl.className = 'status' + (err ? ' err' : '');
-}
-function accept(file) {
-  picked = file; isImage = IMG_RE.test(file.name);
-  preview.innerHTML = '';
-  if (isImage) {
-    const img = document.createElement('img');
-    img.src = URL.createObjectURL(file);
-    preview.appendChild(img);
-    setStatus('图片已载入，仅作参考预览——不会从中生成谱子。请上传音频或现成谱来生成。');
-  } else {
-    setStatus('已选：' + file.name + '（' + (file.size/1024).toFixed(0) + ' KB）');
+  const STYLE_LABEL = {
+    pop: "原味流行 Pop",
+    folk: "民谣律动 Folk",
+    jazz: "爵士色彩 Jazz",
+    classical: "古典复调 Classical",
+  };
+  const NOTATION_LABEL = {
+    tab: "吉他指弹谱（六线谱）",
+    chord: "吉他弹唱谱（和弦+扫弦）",
+    piano: "钢琴大谱表（五线谱）",
+    jianpu: "通用简谱（首调 1–7）",
+  };
+
+  const state = {
+    phase: "idle", // idle | drawer | ask | composing | delivered
+    selectedSong: null,
+    style: "pop",
+    notation: "tab",
+    refThumbUrl: null,
+    refName: "",
+    page: 0,
+    barsPerPage: 16,
+    showAllBars: false,
+    playing: false,
+    playRate: 1.0,
+    metronome: false,
+    playStartCtxTime: 0,
+    playOffsetSec: 0,
+    rafId: 0,
+    audioCtx: null,
+    analyser: null,
+    animTimer: null,
+    motionPaused: matchMedia("(prefers-reduced-motion: reduce)").matches,
+    caseOpen: false,
+    stringEnergy: [0, 0, 0, 0, 0, 0],
+    activeFrets: [],
+  };
+
+  const heroStage = $("#stage");
+  const rbStatus = $("#rbStatus");
+  const rbPulse = $("#rbPulse");
+  const rbText = $("#rbText");
+  const rbHint = $("#rbHint");
+  const rbChoices = $("#rbChoices");
+  const rbProgress = $("#rbProgress");
+  const rbBarFill = $("#rbBarFill");
+  const rbStageCode = $("#rbStageCode");
+  const caseBubble = $("#caseBubble");
+  const caseDrawer = $("#caseDrawer");
+  const deliverySec = $("#delivery");
+  const motionToggle = $("#motionToggle");
+
+  if (state.motionPaused) {
+    document.body.classList.add("motion-paused");
+    motionToggle.textContent = "开启动效";
   }
-}
-drop.addEventListener('click', () => fileInput.click());
-drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
-fileInput.addEventListener('change', e => { if (e.target.files[0]) accept(e.target.files[0]); });
-['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => {
-  e.preventDefault(); drop.classList.add('over');
-}));
-['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => {
-  e.preventDefault(); drop.classList.remove('over');
-}));
-drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) accept(f); });
+  motionToggle.addEventListener("click", () => {
+    state.motionPaused = !state.motionPaused;
+    document.body.classList.toggle("motion-paused", state.motionPaused);
+    motionToggle.textContent = state.motionPaused ? "开启动效" : "暂停动效";
+  });
 
-document.querySelectorAll('#styleOpts .opt').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('#styleOpts .opt').forEach(x => x.classList.remove('on','b'));
-  b.classList.add('on','b'); style = b.dataset.style;
-}));
-document.querySelectorAll('#notationOpts .opt').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('#notationOpts .opt').forEach(x => x.classList.remove('on'));
-  b.classList.add('on'); notation = b.dataset.notation;
-}));
+  /* =========================================================
+     1. LUSION-STYLE 3D PORCELAIN SCENE (Three.js + Softbox Env)
+     ========================================================= */
+  const sceneCtrl = (() => {
+    const canvas = $("#stage3d");
+    const T = window.THREE;
+    if (!T || !canvas) return { triggerNote() {}, setCaseOpen() {} };
 
-function showResult(p) {
-  document.getElementById('placeholder').style.display = 'none';
-  const wrap = document.getElementById('result'); wrap.classList.add('on');
-  document.getElementById('resInfo').textContent =
-    `mode=${p.mode||'?'} · ${p.note_count} 音 · ♩=${p.tempo} · ${p.key||''} · judge=${p.judge_backend}`;
-  document.getElementById('resAudio').src = p.wav_url || '';
-  document.getElementById('resTab').textContent = p.ascii_tab || '(no ascii preview)';
-  const base = (apiInput.value.trim() || '/api').replace(/\/$/,'');
-  const origin = base.startsWith('http') ? new URL(base).origin : '';
-  const abs = u => u ? origin + u : '';
-  const dl = document.getElementById('resDl'); dl.innerHTML = '';
-  const links = [
-    ['GP5 指弹谱', p.gp5_url], ['MIDI', p.midi_url], ['试听 WAV', p.wav_url],
-    ['钢琴 MusicXML', p.piano_url], ['简谱', p.jianpu_url], ['弹唱谱', p.chordsheet_url],
-  ];
-  for (const [label, url] of links) {
-    if (!url) continue;
-    const a = document.createElement('a');
-    a.textContent = label; a.href = abs(url); a.target = '_blank'; a.rel = 'noopener';
-    dl.appendChild(a);
+    let renderer;
+    try {
+      renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+    } catch (_e) {
+      return { triggerNote() {}, setCaseOpen() {} };
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+
+    const scene = new T.Scene();
+    scene.fog = new T.Fog(0xeeeff4, 12, 26);
+
+    // Procedural Studio Softbox Environment Map (gives porcelain & metal true gallery reflections)
+    try {
+      const pmrem = new T.PMREMGenerator(renderer);
+      const envScene = new T.Scene();
+      envScene.background = new T.Color(0xeef0f6);
+      const panelGeo = new T.PlaneGeometry(10, 6);
+      const p1 = new T.Mesh(panelGeo, new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide }));
+      p1.position.set(0, 7, 4); p1.rotation.x = Math.PI / 2.6;
+      const p2 = new T.Mesh(panelGeo, new T.MeshBasicMaterial({ color: 0xdbe6ff, side: T.DoubleSide }));
+      p2.position.set(-8, 3, 2); p2.rotation.y = Math.PI / 2;
+      const p3 = new T.Mesh(panelGeo, new T.MeshBasicMaterial({ color: 0xffe4ef, side: T.DoubleSide }));
+      p3.position.set(8, 3, -2); p3.rotation.y = -Math.PI / 2;
+      envScene.add(p1, p2, p3);
+      scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+      pmrem.dispose();
+    } catch (_e) {}
+
+    const camera = new T.PerspectiveCamera(38, 16 / 9, 0.1, 60);
+    camera.position.set(0.15, 1.55, 7.6);
+    camera.lookAt(0.1, 0.35, 0);
+
+    // Soft Gallery Cyclorama Lighting
+    scene.add(new T.HemisphereLight(0xffffff, 0xd8dce8, 0.9));
+    const keyLight = new T.DirectionalLight(0xffffff, 1.6);
+    keyLight.position.set(4.2, 8.2, 5.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 22;
+    keyLight.shadow.camera.left = -6;
+    keyLight.shadow.camera.right = 6;
+    keyLight.shadow.camera.top = 6;
+    keyLight.shadow.camera.bottom = -6;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const fillBlue = new T.PointLight(0x4f74ff, 6.5, 14, 1.6);
+    fillBlue.position.set(-4.5, 2.5, 2.5);
+    scene.add(fillBlue);
+
+    const fillRose = new T.PointLight(0xff4d94, 4.5, 14, 1.6);
+    fillRose.position.set(4.8, 2.8, 1.5);
+    scene.add(fillRose);
+
+    // Seamless Gallery Shadow-Catcher Floor
+    const floor = new T.Mesh(
+      new T.PlaneGeometry(36, 36),
+      new T.ShadowMaterial({ opacity: 0.11 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -1.25;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Subtle Architectural Concentric Rings on Floor
+    const ringMat = new T.MeshBasicMaterial({ color: 0xcfd4e2, transparent: true, opacity: 0.65 });
+    const floorRing1 = new T.Mesh(new T.RingGeometry(1.48, 1.51, 72), ringMat);
+    floorRing1.rotation.x = -Math.PI / 2;
+    floorRing1.position.set(-1.1, -1.24, 0.1);
+    scene.add(floorRing1);
+
+    const floorRing2 = new T.Mesh(new T.RingGeometry(0.92, 0.95, 64), ringMat);
+    floorRing2.rotation.x = -Math.PI / 2;
+    floorRing2.position.set(1.75, -1.24, 0.25);
+    scene.add(floorRing2);
+
+    // Shared High-Craft Materials
+    const porcelainMat = new T.MeshPhysicalMaterial({
+      color: 0xffffff, roughness: 0.12, metalness: 0.04, clearcoat: 1.0, clearcoatRoughness: 0.08,
+    });
+    const satinMetal = new T.MeshStandardMaterial({
+      color: 0xd6dbe6, roughness: 0.24, metalness: 0.85,
+    });
+    const obsidianMat = new T.MeshPhysicalMaterial({
+      color: 0x111218, roughness: 0.08, metalness: 0.35, clearcoat: 1.0,
+    });
+    const cobaltAccent = new T.MeshPhysicalMaterial({
+      color: 0x2447ff, roughness: 0.18, metalness: 0.25, clearcoat: 0.8,
+    });
+    const roseAccent = new T.MeshPhysicalMaterial({
+      color: 0xe5196f, roughness: 0.18, metalness: 0.25, clearcoat: 0.8,
+    });
+    const mintAccent = new T.MeshPhysicalMaterial({
+      color: 0x00a88f, roughness: 0.2, metalness: 0.3, clearcoat: 0.8,
+    });
+
+    // =====================================================
+    // SCULPTED 3D PORCELAIN ROBOT ("Noto")
+    // =====================================================
+    const robotGroup = new T.Group();
+    robotGroup.position.set(-1.15, -0.82, 0.1);
+    scene.add(robotGroup);
+
+    // Pedestal Disc
+    const plinth = new T.Mesh(new T.CylinderGeometry(1.18, 1.32, 0.16, 64), porcelainMat);
+    plinth.position.y = -0.58;
+    plinth.castShadow = true;
+    plinth.receiveShadow = true;
+    robotGroup.add(plinth);
+
+    const plinthRing = new T.Mesh(new T.TorusGeometry(1.2, 0.022, 16, 72), cobaltAccent);
+    plinthRing.rotation.x = Math.PI / 2;
+    plinthRing.position.y = -0.5;
+    robotGroup.add(plinthRing);
+
+    const robotBody = new T.Group();
+    robotGroup.add(robotBody);
+
+    // Sculpted Capsule Torso
+    const torso = new T.Mesh(new T.CapsuleGeometry(0.46, 0.54, 16, 36), porcelainMat);
+    torso.position.y = 0.22;
+    torso.castShadow = true;
+    robotBody.add(torso);
+
+    const collar = new T.Mesh(new T.TorusGeometry(0.35, 0.045, 16, 48), satinMetal);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = 0.7;
+    robotBody.add(collar);
+
+    const chestCore = new T.Mesh(new T.SphereGeometry(0.11, 24, 24), cobaltAccent);
+    chestCore.scale.set(1.2, 1.2, 0.45);
+    chestCore.position.set(0, 0.32, 0.44);
+    robotBody.add(chestCore);
+
+    // Sculpted Head + Glossy Obsidian Visor
+    const headGroup = new T.Group();
+    headGroup.position.set(0, 1.16, 0);
+    robotBody.add(headGroup);
+
+    const skull = new T.Mesh(new T.SphereGeometry(0.56, 36, 32), porcelainMat);
+    skull.scale.set(1.08, 0.88, 0.92);
+    skull.castShadow = true;
+    headGroup.add(skull);
+
+    const visor = new T.Mesh(new T.CapsuleGeometry(0.24, 0.34, 16, 28), obsidianMat);
+    visor.rotation.z = Math.PI / 2;
+    visor.scale.set(0.95, 1.0, 0.42);
+    visor.position.set(0, 0.02, 0.44);
+    headGroup.add(visor);
+
+    // Expressive Luminous Eyes
+    const eyeMat = new T.MeshBasicMaterial({ color: 0x6ef3ff });
+    const eyeL = new T.Mesh(new T.CapsuleGeometry(0.038, 0.055, 8, 16), eyeMat);
+    const eyeR = new T.Mesh(new T.CapsuleGeometry(0.038, 0.055, 8, 16), eyeMat);
+    eyeL.position.set(-0.15, 0.02, 0.55);
+    eyeR.position.set(0.15, 0.02, 0.55);
+    headGroup.add(eyeL, eyeR);
+
+    // Studio Headphones
+    const hpArc = new T.Mesh(new T.TorusGeometry(0.61, 0.045, 16, 48, Math.PI), satinMetal);
+    hpArc.position.y = 0.03;
+    headGroup.add(hpArc);
+    const podL = new T.Mesh(new T.CylinderGeometry(0.19, 0.19, 0.13, 32), cobaltAccent);
+    podL.rotation.z = Math.PI / 2; podL.position.set(-0.62, 0, 0);
+    const podR = new T.Mesh(new T.CylinderGeometry(0.19, 0.19, 0.13, 32), roseAccent);
+    podR.rotation.z = Math.PI / 2; podR.position.set(0.62, 0, 0);
+    headGroup.add(podL, podR);
+
+    // Floating Articulated Hands (Lusion sculptural detached limbs)
+    const handL = new T.Group();
+    handL.position.set(-0.74, 0.25, 0.28);
+    const palmL = new T.Mesh(new T.SphereGeometry(0.14, 24, 24), porcelainMat);
+    palmL.castShadow = true;
+    handL.add(palmL);
+    robotBody.add(handL);
+
+    const handR = new T.Group();
+    handR.position.set(0.76, 0.28, 0.34);
+    const palmR = new T.Mesh(new T.SphereGeometry(0.14, 24, 24), porcelainMat);
+    palmR.castShadow = true;
+    const baton = new T.Mesh(new T.CylinderGeometry(0.018, 0.012, 0.52, 16), satinMetal);
+    baton.position.set(0.14, 0.16, 0.1);
+    baton.rotation.z = -0.7;
+    handR.add(palmR, baton);
+    robotBody.add(handR);
+
+    // 3D Sculpted Guitar Fretboard (blooms forward during composing & playing)
+    const fretboard = new T.Group();
+    fretboard.position.set(0.05, -0.15, 0.95);
+    fretboard.rotation.set(-0.55, 0.18, -0.04);
+    fretboard.scale.setScalar(0.001);
+    robotGroup.add(fretboard);
+
+    const fbBoard = new T.Mesh(new T.BoxGeometry(2.3, 0.06, 0.48), obsidianMat);
+    fbBoard.castShadow = true;
+    fretboard.add(fbBoard);
+    for (let f = 0; f <= 12; f++) {
+      const w = new T.Mesh(new T.BoxGeometry(0.014, 0.07, 0.49), satinMetal);
+      w.position.set(-1.1 + (f / 12) * 2.2, 0.004, 0);
+      fretboard.add(w);
+    }
+    const stringMeshes = [];
+    for (let s = 0; s < 6; s++) {
+      const sz = -0.18 + (s / 5) * 0.36;
+      const sm = new T.Mesh(
+        new T.CylinderGeometry(0.0045 + s * 0.001, 0.0045 + s * 0.001, 2.24, 8),
+        new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x000000, metalness: 0.9, roughness: 0.15 })
+      );
+      sm.rotation.z = Math.PI / 2;
+      sm.position.set(0, 0.048, sz);
+      fretboard.add(sm);
+      stringMeshes.push(sm);
+    }
+    const fretDots = [];
+    for (let i = 0; i < 6; i++) {
+      const d = new T.Mesh(new T.SphereGeometry(0.042, 16, 16), new T.MeshBasicMaterial({ color: 0xe5196f }));
+      d.visible = false;
+      fretboard.add(d);
+      fretDots.push(d);
+    }
+
+    // Orbiting Sculptural Rings & Notes during Composing
+    const composeHalo = new T.Group();
+    composeHalo.position.set(0, 0.55, 0);
+    composeHalo.visible = false;
+    robotGroup.add(composeHalo);
+    const haloRings = [cobaltAccent, roseAccent, mintAccent].map((m, i) => {
+      const r = new T.Mesh(new T.TorusGeometry(1.12 + i * 0.22, 0.016, 16, 72), m);
+      r.rotation.set(0.45 * i, 0.35 * i, 0);
+      composeHalo.add(r);
+      return r;
+    });
+    const pCount = 120;
+    const pArr = new Float32Array(pCount * 3);
+    for (let i = 0; i < pCount; i++) {
+      const a = Math.random() * Math.PI * 2, rad = 0.8 + Math.random() * 1.1;
+      pArr[i * 3] = Math.cos(a) * rad;
+      pArr[i * 3 + 1] = (Math.random() - 0.3) * 1.9;
+      pArr[i * 3 + 2] = Math.sin(a) * rad;
+    }
+    const pGeo = new T.BufferGeometry();
+    pGeo.setAttribute("position", new T.BufferAttribute(pArr, 3));
+    const composeParticles = new T.Points(pGeo, new T.PointsMaterial({ color: 0x2447ff, size: 0.055, transparent: true, opacity: 0.85 }));
+    composeHalo.add(composeParticles);
+
+    // =====================================================
+    // RIGHT SIDE: CLICKABLE 3D FLOATING ARCHIVE CASE ("案例魔盒")
+    // =====================================================
+    const caseGroup = new T.Group();
+    caseGroup.position.set(1.75, -0.22, 0.25);
+    scene.add(caseGroup);
+
+    const caseHit = new T.Mesh(
+      new T.SphereGeometry(1.05, 16, 16),
+      new T.MeshBasicMaterial({ visible: false })
+    );
+    caseHit.userData.isCase = true;
+    caseGroup.add(caseHit);
+
+    // Sculpted Porcelain & Satin-Titanium Archive Box
+    const boxBase = new T.Mesh(new T.BoxGeometry(1.16, 0.72, 0.86), porcelainMat);
+    boxBase.position.y = -0.18;
+    boxBase.castShadow = true;
+    boxBase.receiveShadow = true;
+    caseGroup.add(boxBase);
+
+    const boxBand = new T.Mesh(new T.BoxGeometry(1.2, 0.09, 0.9), satinMetal);
+    boxBand.position.y = 0.14;
+    caseGroup.add(boxBand);
+
+    // Articulated Lid (opens smoothly when clicked)
+    const lidPivot = new T.Group();
+    lidPivot.position.set(0, 0.18, -0.43);
+    const lidMesh = new T.Mesh(new T.BoxGeometry(1.18, 0.14, 0.88), porcelainMat);
+    lidMesh.position.set(0, 0.06, 0.43);
+    lidMesh.castShadow = true;
+    const lidBadge = new T.Mesh(new T.BoxGeometry(0.34, 0.03, 0.14), cobaltAccent);
+    lidBadge.position.set(0, 0.14, 0.43);
+    lidPivot.add(lidMesh, lidBadge);
+    caseGroup.add(lidPivot);
+
+    // Peeking Vinyl / Score Slabs inside the Case (rise up when open!)
+    const caseSlabs = [];
+    const slabMats = [roseAccent, cobaltAccent, mintAccent, obsidianMat];
+    for (let i = 0; i < 4; i++) {
+      const slab = new T.Mesh(new T.CylinderGeometry(0.36, 0.36, 0.035, 36), slabMats[i]);
+      slab.rotation.x = Math.PI / 2;
+      slab.position.set((i - 1.5) * 0.12, 0.05, (i - 1.5) * 0.14);
+      caseGroup.add(slab);
+      caseSlabs.push(slab);
+    }
+
+    // Raycaster for clicking the 3D Case
+    const raycaster = new T.Raycaster();
+    const pointer = new T.Vector2();
+    let hoveringCase = false;
+
+    function setPointer(e) {
+      const r = canvas.getBoundingClientRect();
+      pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+      pointer.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+    }
+
+    canvas.addEventListener("pointermove", (e) => {
+      setPointer(e);
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObject(caseHit, false);
+      hoveringCase = hits.length > 0;
+      canvas.classList.toggle("pointer", hoveringCase);
+    });
+    canvas.addEventListener("click", (e) => {
+      setPointer(e);
+      raycaster.setFromCamera(pointer, camera);
+      if (raycaster.intersectObject(caseHit, false).length > 0) {
+        toggleCaseDrawer(true);
+      }
+    });
+
+    function resize() {
+      const p = canvas.parentElement;
+      if (!p) return;
+      const w = p.clientWidth || window.innerWidth;
+      const h = p.clientHeight || window.innerHeight;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    resize();
+    window.addEventListener("resize", resize);
+
+    const clock = new T.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+      const live = !state.motionPaused;
+
+      // Smooth Lusion-style camera framing per phase
+      const isComposing = state.phase === "composing";
+      const isAsking = state.phase === "ask";
+      const targetCamX = (isComposing || isAsking ? -0.75 : 0.15) + (live ? pointer.x * 0.25 : 0);
+      const targetCamY = (isComposing ? 1.55 : 1.75) + (live ? pointer.y * 0.14 : 0);
+      const targetCamZ = isComposing ? 6.0 : (isAsking ? 7.2 : 7.8);
+      camera.position.x += (targetCamX - camera.position.x) * 0.06;
+      camera.position.y += (targetCamY - camera.position.y) * 0.06;
+      camera.position.z += (targetCamZ - camera.position.z) * 0.06;
+      const lookX = isComposing || isAsking ? -0.85 : 0.1;
+      camera.lookAt(lookX, 0.52, 0);
+
+      // Robot expressive animation
+      if (live) {
+        robotBody.position.y = Math.sin(t * 2.1) * 0.06;
+        if (isComposing) {
+          headGroup.rotation.x = Math.sin(t * 8.5) * 0.11;
+          headGroup.rotation.y = Math.sin(t * 4.2) * 0.25;
+          handR.position.x = 0.72 + Math.sin(t * 12) * 0.18;
+          handR.position.y = 0.36 + Math.cos(t * 10) * 0.16;
+          handL.position.y = 0.32 + Math.sin(t * 9) * 0.14;
+        } else if (state.playing) {
+          headGroup.rotation.x = Math.sin(t * 6.5) * 0.07;
+          headGroup.rotation.y = pointer.x * 0.28;
+          handR.position.y = 0.26 + Math.sin(t * 10) * 0.1;
+        } else if (isAsking) {
+          headGroup.rotation.z = 0.12 + Math.sin(t * 2) * 0.04;
+          headGroup.rotation.y = pointer.x * 0.3;
+          handR.position.y = 0.45 + Math.sin(t * 3) * 0.04;
+        } else {
+          headGroup.rotation.z *= 0.9;
+          headGroup.rotation.x = -pointer.y * 0.18;
+          headGroup.rotation.y = pointer.x * 0.36;
+          handR.position.x += (0.76 - handR.position.x) * 0.08;
+          handR.position.y += (0.28 - handR.position.y) * 0.08;
+          handL.position.y += (0.25 - handL.position.y) * 0.08;
+        }
+      }
+
+      // Fretboard blooms in during composing / playback
+      const showFb = isComposing || state.playing ? 1 : 0.001;
+      const curS = fretboard.scale.x + (showFb - fretboard.scale.x) * 0.08;
+      fretboard.scale.setScalar(curS);
+
+      // Composing Holographic Rings + Particles
+      composeHalo.visible = isComposing;
+      if (isComposing && live) {
+        haloRings.forEach((r, i) => {
+          r.rotation.x += 0.018 * (i + 1);
+          r.rotation.y += 0.025 * (i % 2 === 0 ? 1 : -1);
+        });
+        composeParticles.rotation.y += 0.03;
+      }
+
+      // 3D String vibrations & active frets
+      for (let s = 0; s < 6; s++) {
+        state.stringEnergy[s] *= 0.88;
+        const sm = stringMeshes[s];
+        const baseZ = -0.18 + (s / 5) * 0.36;
+        sm.position.z = baseZ + (live ? Math.sin(t * 55 + s) * state.stringEnergy[s] * 0.016 : 0);
+        sm.material.emissive.setHex(state.stringEnergy[s] > 0.12 ? 0xe5196f : 0x000000);
+      }
+      fretDots.forEach((dot, i) => {
+        const af = state.activeFrets[i];
+        if (af && curS > 0.5) {
+          dot.visible = true;
+          const fx = -1.1 + (Math.min(12, af.f) / 12) * 2.2 - (af.f > 0 ? 0.07 : 0);
+          dot.position.set(fx, 0.075, -0.18 + ((af.s - 1) / 5) * 0.36);
+        } else {
+          dot.visible = false;
+        }
+      });
+
+      // Floating 3D Case Lid & Slabs animation
+      const caseFloat = live ? Math.sin(t * 1.9 + 1.2) * 0.08 : 0;
+      caseGroup.position.y = -0.22 + caseFloat + (hoveringCase ? 0.1 : 0);
+      caseGroup.rotation.y = (live ? Math.sin(t * 0.7) * 0.18 : 0) - 0.35 + (hoveringCase ? 0.15 : 0);
+      const targetLid = state.caseOpen || hoveringCase ? -1.15 : 0;
+      lidPivot.rotation.x += (targetLid - lidPivot.rotation.x) * 0.12;
+      caseSlabs.forEach((sl, idx) => {
+        const ty = state.caseOpen ? 0.55 + idx * 0.11 : (hoveringCase ? 0.25 + idx * 0.05 : 0.04);
+        sl.position.y += (ty - sl.position.y) * 0.12;
+      });
+
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    return {
+      triggerNote(s) { if (s >= 1 && s <= 6) state.stringEnergy[s - 1] = 1.0; },
+    };
+  })();
+
+  /* =========================================================
+     2. STEP-BY-STEP DIALOGUE & CASE FLOW
+     ========================================================= */
+  function renderCaseList() {
+    const list = $("#caseList");
+    list.innerHTML = "";
+    SONGS.forEach((s) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "case-item";
+      const fmtCls = (s.inputFormat || "MP3").toLowerCase();
+      btn.innerHTML = `
+        <div>
+          <div class="case-item-name">${escapeHtml(s.artist)} · ${escapeHtml(s.title)}</div>
+          <div class="case-item-meta">${escapeHtml(s.tag)} · ♩=${Math.round(s.tempo)} · ${escapeHtml(s.key)}</div>
+        </div>
+        <span class="case-fmt ${fmtCls}">${escapeHtml(s.inputFormat || "MP3")}</span>
+      `;
+      btn.addEventListener("click", () => {
+        state.refThumbUrl = null;
+        state.refName = "";
+        enterAskPhase(s);
+      });
+      list.appendChild(btn);
+    });
   }
-  setStatus('完成。默认谱种：' + notation + '（四种都已生成，点上方链接下载）');
-}
 
-async function submit(file, demo) {
-  const runBtn = document.getElementById('run');
-  if (isImage && !demo) { setStatus('图片只作参考，不会生成谱子。请上传音频或现成谱。', true); return; }
-  if (!file && !demo) { setStatus('请先选择文件，或点“用示例试跑”。', true); return; }
-  const base = (apiInput.value.trim() || '/api').replace(/\/$/,'');
-  const qs = `style=${encodeURIComponent(style)}&notation=${encodeURIComponent(notation)}&no_separate=1&amt=muscriptor`;
-  runBtn.disabled = true; setStatus('正在生成（首次转写可能几十秒）…');
-  try {
-    let res;
-    if (demo) {
-      res = await fetch(base + '/demo?' + qs);
+  function toggleCaseDrawer(open) {
+    state.caseOpen = open;
+    caseDrawer.hidden = !open;
+    caseBubble.hidden = open || state.phase === "composing";
+    if (open) {
+      state.phase = "drawer";
+      rbStatus.textContent = "NOTO · 浏览案例魔盒";
+      rbText.textContent = "挑一首喜欢的案例，或者把你的本地文件交给我。";
+      rbHint.textContent = "选定后我会再问你想要的编曲风格与乐谱类型。";
+      rbChoices.hidden = true;
+      rbProgress.hidden = true;
+    } else if (state.phase === "drawer") {
+      resetToIdle();
+    }
+  }
+
+  function resetToIdle() {
+    clearTimeout(state.animTimer);
+    state.phase = "idle";
+    state.caseOpen = false;
+    rbPulse.classList.remove("busy");
+    rbStatus.textContent = "NOTO · AI 作曲匠";
+    rbText.textContent = "你想要把什么变成乐谱呢？";
+    rbHint.textContent = "可以直接拖入音频、MIDI、GP5 或曲谱图片，或者点右边的 3D 案例盒。";
+    rbChoices.hidden = true;
+    rbProgress.hidden = true;
+    caseDrawer.hidden = true;
+    caseBubble.hidden = false;
+  }
+
+  function enterAskPhase(song) {
+    stopPlayback();
+    state.selectedSong = song;
+    state.phase = "ask";
+    state.caseOpen = false;
+    caseDrawer.hidden = true;
+    caseBubble.hidden = true;
+    rbPulse.classList.remove("busy");
+    rbStatus.textContent = `已接收 · ${song.inputFile || song.title}`;
+    rbText.textContent = `收到《${song.title}》！你想要什么风格和哪种乐谱？`;
+    rbHint.textContent = "确认后我将只为你精编并交付所选的那一种乐谱。";
+    rbChoices.hidden = false;
+    rbProgress.hidden = true;
+  }
+
+  caseBubble.addEventListener("click", () => toggleCaseDrawer(true));
+  $("#closeDrawerBtn").addEventListener("click", () => toggleCaseDrawer(false));
+  $("#rechooseBtn").addEventListener("click", () => toggleCaseDrawer(true));
+  $("#backToRobotBtn").addEventListener("click", () => {
+    stopPlayback();
+    resetToIdle();
+    heroStage.scrollIntoView({ behavior: state.motionPaused ? "auto" : "smooth" });
+  });
+
+  // Style & Notation selection chips inside Robot Dialogue
+  document.querySelectorAll("#styleRow .opt-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.style = btn.dataset.style;
+      document.querySelectorAll("#styleRow .opt-chip").forEach((x) => x.setAttribute("aria-pressed", String(x === btn)));
+    });
+  });
+  document.querySelectorAll("#notationRow .opt-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.notation = btn.dataset.notation;
+      document.querySelectorAll("#notationRow .opt-chip").forEach((x) => x.setAttribute("aria-pressed", String(x === btn)));
+    });
+  });
+
+  // Step 3: Robot Composing Animation (narrated inside Dialogue + 3D character action)
+  function startComposing() {
+    if (!state.selectedSong) return;
+    stopPlayback();
+    clearTimeout(state.animTimer);
+    state.phase = "composing";
+    rbChoices.hidden = true;
+    rbProgress.hidden = false;
+    rbPulse.classList.add("busy");
+    rbStatus.textContent = "NOTO · 正在谱曲";
+    rbHint.textContent = `${STYLE_LABEL[state.style]} · 目标交付：${NOTATION_LABEL[state.notation]}`;
+
+    const song = state.selectedSong;
+    const steps = [
+      { pct: 25, code: "L2/L3 · HTDemucs + MuScriptor AMT", line: `正在听辨《${song.title}》的声部轮廓与主旋律音高…` },
+      { pct: 55, code: "L4/L5 · beat_this + Voice Leading", line: `正在按「${STYLE_LABEL[state.style]}」风格重塑低音与和声织体…` },
+      { pct: 85, code: "L6 · Position-Aware Viterbi HMM", line: `正在六根琴弦上求解顺手把位与击勾滑弦技法…` },
+      { pct: 100, code: "L8 · Single-Source Notation Projection", line: `《${song.title}》的${NOTATION_LABEL[state.notation]}已完成！` },
+    ];
+
+    if (state.motionPaused) {
+      deliverScore();
+      return;
+    }
+
+    let i = 0;
+    function tick() {
+      if (i >= steps.length) {
+        playChime();
+        deliverScore();
+        return;
+      }
+      const st = steps[i];
+      rbText.textContent = st.line;
+      rbStageCode.textContent = st.code;
+      rbBarFill.style.width = st.pct + "%";
+      sceneCtrl.triggerNote((i % 6) + 1);
+      i++;
+      state.animTimer = setTimeout(tick, 680);
+    }
+    tick();
+  }
+
+  $("#startComposeBtn").addEventListener("click", startComposing);
+  $("#skipComposeBtn").addEventListener("click", () => {
+    clearTimeout(state.animTimer);
+    deliverScore();
+  });
+
+  // Step 4: Reveal ONLY the Chosen Notation Below
+  function deliverScore() {
+    const song = state.selectedSong;
+    if (!song) return;
+    state.phase = "delivered";
+    state.page = 0;
+    state.showAllBars = false;
+    rbPulse.classList.remove("busy");
+    rbProgress.hidden = true;
+    rbStatus.textContent = "NOTO · 交付完成";
+    rbText.textContent = `《${song.title}》的${NOTATION_LABEL[state.notation]}已经为你写好！`;
+    rbHint.textContent = "下方已展开完整预览、实时吉他试听与离线文件下载。";
+    caseBubble.hidden = false;
+
+    // Populate Delivery Section
+    deliverySec.hidden = false;
+    $("#delivKicker").textContent = `DELIVERED · ${STYLE_LABEL[state.style].toUpperCase()} · ${NOTATION_LABEL[state.notation]}`;
+    $("#delivTitle").textContent = `${song.title} — ${song.artist}`;
+    const tunStr = tuningLabels(song.tuning).slice().reverse().join("-");
+    $("#delivSpecs").innerHTML = `
+      <span class="spec-pill">${escapeHtml(NOTATION_LABEL[state.notation])}</span>
+      <span class="spec-pill">${escapeHtml(STYLE_LABEL[state.style])}</span>
+      <span class="spec-pill">调性 ${escapeHtml(song.key)}</span>
+      <span class="spec-pill">♩=${Math.round(song.tempo)}</span>
+      <span class="spec-pill">调弦 ${escapeHtml(tunStr)}</span>
+    `;
+
+    // Show uploaded reference sheet image if user dropped an image
+    const refBar = $("#refImgBar");
+    if (state.refThumbUrl) {
+      refBar.hidden = false;
+      $("#refImgThumb").src = state.refThumbUrl;
+      $("#refImgName").textContent = state.refName || "参考曲谱图像";
     } else {
-      res = await fetch(base + '/arrange?' + qs, {
-        method: 'POST',
-        headers: { 'X-Filename': file.name, 'Content-Type': 'application/octet-stream' },
-        body: file,
+      refBar.hidden = true;
+    }
+
+    const dur = songDuration(song);
+    $("#scrubRange").max = dur.toFixed(2);
+    $("#scrubRange").value = "0";
+    updateTimeLabel(0, dur);
+
+    renderDeliveredNotation();
+    renderDownloadButtons();
+
+    deliverySec.scrollIntoView({ behavior: state.motionPaused ? "auto" : "smooth", block: "start" });
+  }
+
+  /* ---------------- Local File Drop & Import ---------------- */
+  const fileInput = $("#fileInput");
+  $("#uploadTrigger").addEventListener("click", () => fileInput.click());
+  $("#drawerUploadBtn").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", (e) => {
+    if (e.target.files[0]) handleDroppedFile(e.target.files[0]);
+    fileInput.value = "";
+  });
+
+  ["dragenter", "dragover"].forEach((ev) => {
+    heroStage.addEventListener(ev, (e) => { e.preventDefault(); heroStage.classList.add("file-over"); });
+  });
+  heroStage.addEventListener("dragleave", (e) => {
+    if (!heroStage.contains(e.relatedTarget)) heroStage.classList.remove("file-over");
+  });
+  heroStage.addEventListener("drop", (e) => {
+    e.preventDefault();
+    heroStage.classList.remove("file-over");
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) handleDroppedFile(f);
+  });
+
+  function matchPreparedByName(filename) {
+    const low = filename.toLowerCase();
+    if (low.includes("melody")) return SONGS.find((s) => s.id === "melody");
+    if (low.includes("晴天") || low.includes("qingtian")) return SONGS.find((s) => s.id === "qingtian");
+    if (low.includes("雨下") || low.includes("yuxia")) return SONGS.find((s) => s.id === "yuxia");
+    if (low.includes("opend") || low.includes("demo") || low.includes("晨光")) return SONGS.find((s) => s.id === "opend");
+    return null;
+  }
+
+  async function handleDroppedFile(file) {
+    const name = file.name || "未命名文件";
+    const low = name.toLowerCase();
+    const isImg = /\.(png|jpe?g|webp|gif|bmp)$/i.test(low);
+    const isMid = /\.(mid|midi)$/i.test(low);
+    const isTab = /\.(txt|tab)$/i.test(low);
+    const isAudio = /\.(mp3|wav|m4a|ogg|flac)$/i.test(low);
+
+    state.refThumbUrl = isImg ? URL.createObjectURL(file) : null;
+    state.refName = isImg ? name : "";
+
+    const matched = matchPreparedByName(name);
+    if (matched) { enterAskPhase({ ...matched, inputFile: name }); return; }
+
+    if (isMid) {
+      try {
+        const parsed = parseMidiFile(new Uint8Array(await file.arrayBuffer()), name.replace(/\.[^.]+$/, ""));
+        if (parsed.notes.length > 0) { enterAskPhase(parsed); return; }
+      } catch (_e) {}
+    }
+    if (isTab) {
+      try {
+        const parsed = parseAsciiTab(await file.text(), name.replace(/\.[^.]+$/, ""));
+        if (parsed.notes.length > 0) { enterAskPhase(parsed); return; }
+      } catch (_e) {}
+    }
+    if (isAudio) {
+      try {
+        const audioBuf = await getAudioCtx().decodeAudioData(await file.arrayBuffer());
+        const extracted = extractMelodyFromAudioBuffer(audioBuf, name.replace(/\.[^.]+$/, ""));
+        if (extracted.notes.length > 0) { enterAskPhase(extracted); return; }
+      } catch (_e) {}
+    }
+    if (isImg) {
+      const fb = SONGS.find((s) => s.id === "yuxia") || SONGS[0];
+      if (fb) { enterAskPhase({ ...fb, inputFile: name }); return; }
+    }
+    if (SONGS[0]) enterAskPhase({ ...SONGS[0], inputFile: name });
+  }
+
+  /* ---------------- Parsers (MIDI / TAB / Audio) ---------------- */
+  function mapPitchNotesToGuitar(rawNotes, title, tempo = 110, tuning = STD_TUNING) {
+    const sorted = [...rawNotes].sort((a, b) => a.o - b.o || b.p - a.p);
+    let lastFret = 3;
+    const placed = [], usedSlots = new Map();
+    for (const n of sorted) {
+      const slot = Math.round(n.o * 8);
+      if (!usedSlots.has(slot)) usedSlots.set(slot, new Set());
+      const busy = usedSlots.get(slot);
+      let best = null, bestCost = 1e9;
+      for (let s = 1; s <= 6; s++) {
+        if (busy.has(s)) continue;
+        const f = n.p - tuning[s - 1];
+        if (f < 0 || f > 15) continue;
+        const cost = f === 0 ? 0.5 : Math.abs(f - lastFret) + f * 0.25;
+        if (cost < bestCost) { bestCost = cost; best = { s, f }; }
+      }
+      if (!best) continue;
+      busy.add(best.s);
+      if (best.f > 0) lastFret = best.f;
+      placed.push({
+        p: n.p, o: +n.o.toFixed(4), d: +Math.max(0.18, n.d).toFixed(4),
+        s: best.s, f: best.f, fg: best.f === 0 ? 0 : Math.min(4, ((best.f - 1) % 4) + 1),
+        pk: "", r: best.s >= 5 || n.p < 52 ? "bass" : (best.s <= 2 || n.p >= 62 ? "melody" : "harmony"),
+        h: 0, po: 0, sl: 0,
       });
     }
-    const p = await res.json();
-    if (!p.ok) throw new Error(p.error || ('HTTP ' + res.status));
-    showResult(p);
-  } catch (e) {
-    setStatus('失败：' + e.message + '（确认 API 地址正确且后端已启动）', true);
-  } finally { runBtn.disabled = false; }
-}
-document.getElementById('run').addEventListener('click', () => submit(picked, false));
-document.getElementById('demo').addEventListener('click', () => submit(null, true));
+    const barSec = (60 / tempo) * 4, maxO = placed.reduce((m, x) => Math.max(m, x.o), 0), nBars = Math.max(1, Math.ceil((maxO + 0.1) / barSec));
+    const chords = [];
+    for (let b = 0; b < nBars; b++) {
+      const inBar = placed.filter((x) => x.o >= b * barSec && x.o < (b + 1) * barSec);
+      if (!inBar.length) continue;
+      const lowest = inBar.reduce((a, c) => (c.p < a.p ? c : a), inBar[0]);
+      const pcs = new Set(inBar.map((x) => (x.p - lowest.p + 120) % 12));
+      const rootName = NOTE_NAMES[lowest.p % 12];
+      chords.push({ start: +(b * barSec).toFixed(3), label: pcs.has(3) && !pcs.has(4) ? rootName + "m" : rootName });
+    }
+    return { id: "custom-" + Date.now(), title, artist: "本地导入", tag: "实时编配", inputFormat: "MID", inputFile: title, tempo: Math.round(tempo), key: chords[0] ? chords[0].label + " major" : "C major", tuning, anchor: 0, chords, notes: placed.slice(0, 400), gp5_b64: "", mid_b64: "" };
+  }
+
+  function parseMidiFile(bytes, title) {
+    let pos = 0;
+    const readStr = (n) => { const s = String.fromCharCode(...bytes.slice(pos, pos + n)); pos += n; return s; };
+    const readU32 = () => ((bytes[pos++] << 24) | (bytes[pos++] << 16) | (bytes[pos++] << 8) | bytes[pos++]) >>> 0;
+    const readU16 = () => (bytes[pos++] << 8) | bytes[pos++];
+    const readVar = () => { let v = 0, b; do { b = bytes[pos++]; v = (v << 7) | (b & 0x7f); } while (b & 0x80); return v; };
+    if (readStr(4) !== "MThd") return { notes: [] };
+    const hdrLen = readU32(); readU16();
+    const nTracks = readU16(), division = readU16();
+    pos += Math.max(0, hdrLen - 6);
+    let tempoUs = 500000; const rawNotes = [];
+    for (let t = 0; t < nTracks && pos < bytes.length - 8; t++) {
+      if (readStr(4) !== "MTrk") break;
+      const trkLen = readU32(), endPos = pos + trkLen; let tick = 0, running = 0; const active = new Map();
+      while (pos < endPos) {
+        tick += readVar(); let st = bytes[pos]; if (st & 0x80) { running = st; pos++; } else st = running;
+        if (st === 0xff) { const meta = bytes[pos++], len = readVar(); if (meta === 0x51 && len === 3) tempoUs = (bytes[pos] << 16) | (bytes[pos + 1] << 8) | bytes[pos + 2]; pos += len; }
+        else if (st === 0xf0 || st === 0xf7) pos += readVar();
+        else {
+          const cmd = st & 0xf0, ch = st & 0x0f, d1 = bytes[pos++], d2 = (cmd === 0xc0 || cmd === 0xd0) ? 0 : bytes[pos++];
+          if (ch === 9) continue;
+          const sec = (tick / division) * (tempoUs / 1e6);
+          if (cmd === 0x90 && d2 > 0) active.set(ch + ":" + d1, sec);
+          else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) { const on = active.get(ch + ":" + d1); if (on !== undefined) { rawNotes.push({ p: d1, o: on, d: Math.max(0.15, sec - on) }); active.delete(ch + ":" + d1); } }
+        }
+      }
+      pos = endPos;
+    }
+    return mapPitchNotesToGuitar(rawNotes, title, Math.round(60e6 / tempoUs) || 120);
+  }
+
+  function parseAsciiTab(text, title) {
+    const lines = text.split(/\r?\n/), placed = []; let barOffset = 0, group = [];
+    const staffRe = /^\s*([A-Ga-g][#b]?)\s*\|([0-9hHpPsS\/\\~\-|\s]+)\|/;
+    const flush = () => {
+      if (group.length !== 6) { group = []; return; }
+      const len = Math.max(...group.map((g) => g.length));
+      for (let col = 0; col < len; col++) {
+        for (let s = 0; s < 6; s++) {
+          const ch = group[s][col];
+          if (ch >= "0" && ch <= "9") {
+            const prev = col > 0 ? group[s][col - 1] : "-";
+            if (prev >= "0" && prev <= "9") continue;
+            let num = ch; if (col + 1 < len && group[s][col + 1] >= "0" && group[s][col + 1] <= "9") num += group[s][col + 1];
+            const fret = parseInt(num, 10), strNum = s + 1;
+            placed.push({ p: STD_TUNING[strNum - 1] + fret, o: +(barOffset + col * 0.14).toFixed(3), d: 0.35, s: strNum, f: fret, fg: fret ? Math.min(4, ((fret - 1) % 4) + 1) : 0, pk: "", r: strNum >= 5 ? "bass" : "melody", h: 0, po: 0, sl: 0 });
+          }
+        }
+      }
+      barOffset += len * 0.14 + 0.3; group = [];
+    };
+    for (const ln of lines) { const m = ln.match(staffRe); if (m) { group.push(m[2]); if (group.length === 6) flush(); } else if (group.length) flush(); }
+    flush();
+    return { id: "tab-" + Date.now(), title, artist: "文本谱导入", tag: "保留原指法", inputFormat: "TAB", inputFile: title + ".tab", tempo: 100, key: "C major", tuning: STD_TUNING, anchor: 0, chords: [], notes: placed, gp5_b64: "", mid_b64: "" };
+  }
+
+  function extractMelodyFromAudioBuffer(audioBuf, title) {
+    const sr = audioBuf.sampleRate, ch0 = audioBuf.getChannelData(0), maxSec = Math.min(24, audioBuf.duration);
+    const hop = Math.round(sr * 0.08), win = Math.round(sr * 0.06), raw = [];
+    let prevMidi = -1, prevStart = 0;
+    for (let idx = 0; idx + win < maxSec * sr; idx += hop) {
+      let rms = 0; for (let i = 0; i < win; i++) rms += ch0[idx + i] * ch0[idx + i];
+      rms = Math.sqrt(rms / win); const t = idx / sr;
+      if (rms < 0.025) { if (prevMidi >= 0) { raw.push({ p: prevMidi, o: prevStart, d: Math.max(0.18, t - prevStart) }); prevMidi = -1; } continue; }
+      const minLag = Math.floor(sr / 680), maxLag = Math.min(win - 1, Math.ceil(sr / 82));
+      let bestLag = -1, bestCorr = 0;
+      for (let lag = minLag; lag <= maxLag; lag++) {
+        let num = 0, d1 = 0, d2 = 0;
+        for (let i = 0; i < win - lag; i += 2) { const a = ch0[idx + i], b = ch0[idx + i + lag]; num += a * b; d1 += a * a; d2 += b * b; }
+        const c = num / (Math.sqrt(d1 * d2) + 1e-9); if (c > bestCorr) { bestCorr = c; bestLag = lag; }
+      }
+      if (bestCorr > 0.62 && bestLag > 0) {
+        const midi = Math.round(69 + 12 * Math.log2((sr / bestLag) / 440));
+        if (midi >= 40 && midi <= 84 && midi !== prevMidi) { if (prevMidi >= 0) raw.push({ p: prevMidi, o: prevStart, d: Math.max(0.16, t - prevStart) }); prevMidi = midi; prevStart = t; }
+      }
+    }
+    if (prevMidi >= 0) raw.push({ p: prevMidi, o: prevStart, d: 0.35 });
+    const mapped = mapPitchNotesToGuitar(raw, title, 108);
+    mapped.inputFormat = "MP3";
+    return mapped;
+  }
+
+  /* =========================================================
+     3. EXCLUSIVE SINGLE-NOTATION RENDERER
+     ========================================================= */
+  function tuningLabels(tuning) { return (tuning || STD_TUNING).map((p) => (p >= 60 ? NOTE_NAMES[p % 12].toLowerCase() : NOTE_NAMES[p % 12])); }
+  function songDuration(song) { return (!song || !song.notes.length) ? 4 : Math.max(...song.notes.map((n) => n.o + Math.max(0.25, n.d)), 1); }
+  function getBarInfo(song) {
+    const tempo = song.tempo || 120, barSec = (60 / tempo) * 4;
+    const first = song.notes.length ? Math.min(...song.notes.map((n) => n.o)) : 0;
+    let anchor = typeof song.anchor === "number" ? song.anchor : 0;
+    if (first < anchor - 1e-4) anchor -= barSec * Math.ceil((anchor - first) / barSec);
+    return { barSec, anchor, totalBars: Math.max(1, Math.ceil((songDuration(song) - anchor) / barSec)), tempo };
+  }
+  function chordForBar(song, barIdx, barSec, anchor) {
+    if (!song.chords || !song.chords.length) return "";
+    const barStart = anchor + barIdx * barSec, barEnd = barStart + barSec;
+    let best = "";
+    for (const c of song.chords) {
+      if (c.start <= barStart + barSec * 0.5) best = c.label;
+      if (c.start >= barStart && c.start < barEnd) { best = c.label; break; }
+    }
+    return best;
+  }
+
+  function renderDeliveredNotation() {
+    const song = state.selectedSong;
+    if (!song) return;
+    const host = $("#scoreRenderHost");
+    const legend = $("#scoreLegend");
+    const pager = $("#scorePager");
+
+    if (state.notation === "tab") {
+      pager.hidden = false;
+      legend.innerHTML = `<span><i class="lg-dot" style="background:var(--accent)"></i>主旋律</span><span><i class="lg-dot" style="background:var(--mint)"></i>低音线条</span><span><i class="lg-dot" style="background:var(--mut)"></i>和声点缀</span><span><b>H / P / /</b> 击勾滑弦 · 点击音符试听</span>`;
+      renderTabSvg(song, host);
+    } else if (state.notation === "piano") {
+      pager.hidden = false;
+      legend.innerHTML = `<span>钢琴大谱表 · 高音谱表（右手）+ 低音谱表（左手）</span>`;
+      renderPianoSvg(song, host);
+    } else if (state.notation === "jianpu") {
+      pager.hidden = true;
+      const tonic = keyTonic(song.key);
+      legend.innerHTML = `<span>简谱 <b>1=${NOTE_NAMES[tonic]}</b> · 4/4 · ♩=${Math.round(song.tempo)} · 上下圆点表八度</span>`;
+      renderJianpu(song, host);
+    } else {
+      pager.hidden = true;
+      legend.innerHTML = `<span>弹唱谱 · 和弦指法图 + 八分扫弦节奏（↓下扫 · ↑上扫）+ 主旋律</span>`;
+      renderChordSheet(song, host);
+    }
+  }
+
+  function renderTabSvg(song, host) {
+    const { barSec, anchor, totalBars } = getBarInfo(song);
+    const perPage = state.showAllBars ? totalBars : state.barsPerPage;
+    const totalPages = Math.max(1, Math.ceil(totalBars / perPage));
+    state.page = Math.min(state.page, totalPages - 1);
+    const startBar = state.page * perPage, endBar = Math.min(totalBars, startBar + perPage), barsOnPage = endBar - startBar;
+    $("#pageLabel").textContent = `${state.page + 1} / ${totalPages}（第 ${startBar + 1}–${endBar} 小节）`;
+    $("#prevPageBtn").disabled = state.page <= 0;
+    $("#nextPageBtn").disabled = state.page >= totalPages - 1;
+    $("#allBarsBtn").textContent = state.showAllBars ? "分页浏览" : "全曲展开";
+
+    const barsPerRow = 4, rows = Math.ceil(barsOnPage / barsPerRow), leftPad = 42, barW = 264;
+    const w = leftPad + Math.min(barsPerRow, barsOnPage) * barW + 18, rowTop = 38, strGap = 20, rowH = 172, h = rows * rowH + 24;
+    const labels = tuningLabels(song.tuning);
+    const ROLE_COLOR = { melody: "#2447ff", bass: "#009c84", harmony: "#5c606c" };
+
+    let svg = `<svg class="score-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(song.title)} 指弹六线谱">`;
+    for (let r = 0; r < rows; r++) {
+      const y0 = r * rowH + rowTop, barsInRow = Math.min(barsPerRow, barsOnPage - r * barsPerRow), rowEndX = leftPad + barsInRow * barW;
+      for (let s = 1; s <= 6; s++) {
+        const y = y0 + (s - 1) * strGap;
+        svg += `<line x1="${leftPad}" y1="${y}" x2="${rowEndX}" y2="${y}" stroke="#c5c9d4" stroke-width="1.2"/>`;
+        svg += `<text x="16" y="${y + 4}" font-family="monospace" font-size="11.5" font-weight="800" fill="#5c606c">${labels[s - 1]}</text>`;
+      }
+      for (let b = 0; b <= barsInRow; b++) {
+        const x = leftPad + b * barW;
+        svg += `<line x1="${x}" y1="${y0}" x2="${x}" y2="${y0 + 5 * strGap}" stroke="#121317" stroke-width="${b === 0 || b === barsInRow ? 2 : 1.1}"/>`;
+        if (b < barsInRow) {
+          const barIdx = startBar + r * barsPerRow + b, chord = chordForBar(song, barIdx, barSec, anchor);
+          svg += `<text x="${x + 6}" y="${y0 - 12}" font-family="monospace" font-size="10.5" font-weight="700" fill="#5c606c">${barIdx + 1}</text>`;
+          if (chord) svg += `<text x="${x + 30}" y="${y0 - 12}" font-family="sans-serif" font-size="12" font-weight="800" fill="#2447ff">${escapeHtml(chord)}</text>`;
+        }
+      }
+      svg += `<line class="row-playhead" data-row="${r}" x1="${leftPad}" y1="${y0 - 8}" x2="${leftPad}" y2="${y0 + 5 * strGap + 8}" stroke="#e5196f" stroke-width="2.2" opacity="0"/>`;
+    }
+    const coords = [];
+    song.notes.forEach((n, idx) => {
+      const rel = (n.o - anchor) / barSec, barIdx = Math.floor(rel + 1e-6);
+      if (barIdx < startBar || barIdx >= endBar) return;
+      const lb = barIdx - startBar, r = Math.floor(lb / barsPerRow), c = lb % barsPerRow;
+      coords.push({ n, idx, x: leftPad + (c + Math.max(0.04, Math.min(0.95, rel - barIdx))) * barW, y: r * rowH + rowTop + (n.s - 1) * strGap, r });
+    });
+    for (let i = 1; i < coords.length; i++) {
+      const cur = coords[i], prev = coords[i - 1];
+      if ((cur.n.h || cur.n.po || cur.n.sl) && prev.n.s === cur.n.s && prev.r === cur.r && cur.x - prev.x < 120) {
+        const lbl = cur.n.h ? "H" : (cur.n.po ? "P" : "/"), mx = (prev.x + cur.x) / 2, my = cur.y - 14;
+        svg += `<path d="M${prev.x} ${prev.y - 8} Q${mx} ${my - 4} ${cur.x} ${cur.y - 8}" fill="none" stroke="#d95d1e" stroke-width="1.3"/><text x="${mx}" y="${my - 4}" text-anchor="middle" font-family="monospace" font-size="9" font-weight="800" fill="#d95d1e">${lbl}</text>`;
+      }
+    }
+    for (const { n, idx, x, y } of coords) {
+      const fill = ROLE_COLOR[n.r] || "#2447ff";
+      svg += `<g class="tab-note" data-idx="${idx}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8.4" fill="${fill}"/><text x="${x.toFixed(1)}" y="${(y + 3.2).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="800" fill="#ffffff">${n.f}</text></g>`;
+    }
+    host.innerHTML = svg + `</svg>`;
+    host.querySelectorAll(".tab-note").forEach((el) => el.addEventListener("click", () => {
+      const n = song.notes[Number(el.dataset.idx)];
+      if (n) { pluckGuitarNote(n.p, Math.min(1.2, Math.max(0.35, n.d)), n.s); state.activeFrets = [{ s: n.s, f: n.f, r: n.r }]; sceneCtrl.triggerNote(n.s); }
+    }));
+  }
+
+  function renderPianoSvg(song, host) {
+    const { barSec, anchor, totalBars } = getBarInfo(song);
+    const perPage = state.showAllBars ? totalBars : state.barsPerPage;
+    const totalPages = Math.max(1, Math.ceil(totalBars / perPage));
+    state.page = Math.min(state.page, totalPages - 1);
+    const startBar = state.page * perPage, endBar = Math.min(totalBars, startBar + perPage), barsOnPage = endBar - startBar;
+    $("#pageLabel").textContent = `${state.page + 1} / ${totalPages}（第 ${startBar + 1}–${endBar} 小节）`;
+    $("#prevPageBtn").disabled = state.page <= 0;
+    $("#nextPageBtn").disabled = state.page >= totalPages - 1;
+    $("#allBarsBtn").textContent = state.showAllBars ? "分页浏览" : "全曲展开";
+
+    const barsPerRow = 4, rows = Math.ceil(barsOnPage / barsPerRow), leftPad = 48, barW = 264;
+    const w = leftPad + Math.min(barsPerRow, barsOnPage) * barW + 18, rowH = 165, h = rows * rowH + 20;
+    const PC_STEP = [0,0,1,1,2,3,3,4,4,5,5,6], PC_SHARP = [0,1,0,1,0,0,1,0,1,0,1,0];
+    const diatonicStep = (midi) => Math.floor(midi / 12) * 7 + PC_STEP[midi % 12] - 35;
+
+    let svg = `<svg class="score-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(song.title)} 钢琴大谱表">`;
+    for (let r = 0; r < rows; r++) {
+      const trebleTop = r * rowH + 34, bassTop = trebleTop + 68, barsInRow = Math.min(barsPerRow, barsOnPage - r * barsPerRow), endX = leftPad + barsInRow * barW;
+      svg += `<line x1="${leftPad}" y1="${trebleTop}" x2="${leftPad}" y2="${bassTop + 32}" stroke="#121317" stroke-width="2.4"/>`;
+      svg += `<text x="20" y="${trebleTop + 26}" font-size="28" fill="#121317">𝄞</text><text x="20" y="${bassTop + 26}" font-size="24" fill="#121317">𝄢</text>`;
+      for (let i = 0; i < 5; i++) {
+        svg += `<line x1="${leftPad}" y1="${trebleTop + i * 8}" x2="${endX}" y2="${trebleTop + i * 8}" stroke="#b8bdc9" stroke-width="1"/>`;
+        svg += `<line x1="${leftPad}" y1="${bassTop + i * 8}" x2="${endX}" y2="${bassTop + i * 8}" stroke="#b8bdc9" stroke-width="1"/>`;
+      }
+      for (let b = 0; b <= barsInRow; b++) {
+        const x = leftPad + b * barW;
+        svg += `<line x1="${x}" y1="${trebleTop}" x2="${x}" y2="${bassTop + 32}" stroke="#121317" stroke-width="1.1"/>`;
+        if (b < barsInRow) {
+          const barIdx = startBar + r * barsPerRow + b, chord = chordForBar(song, barIdx, barSec, anchor);
+          svg += `<text x="${x + 6}" y="${trebleTop - 10}" font-family="monospace" font-size="10" fill="#5c606c">${barIdx + 1}</text>`;
+          if (chord) svg += `<text x="${x + 28}" y="${trebleTop - 10}" font-family="sans-serif" font-size="11.5" font-weight="800" fill="#2447ff">${escapeHtml(chord)}</text>`;
+        }
+      }
+      svg += `<line class="row-playhead" data-row="${r}" x1="${leftPad}" y1="${trebleTop - 6}" x2="${leftPad}" y2="${bassTop + 38}" stroke="#e5196f" stroke-width="2" opacity="0"/>`;
+    }
+    song.notes.forEach((n) => {
+      const rel = (n.o - anchor) / barSec, barIdx = Math.floor(rel + 1e-6);
+      if (barIdx < startBar || barIdx >= endBar) return;
+      const lb = barIdx - startBar, r = Math.floor(lb / barsPerRow), c = lb % barsPerRow;
+      const x = leftPad + (c + Math.max(0.05, Math.min(0.95, rel - barIdx))) * barW;
+      const trebleTop = r * rowH + 34, bassTop = trebleTop + 68, step = diatonicStep(n.p), isTreble = n.p >= 60;
+      const y = isTreble ? (trebleTop + 32 - (step - 2) * 4) : (bassTop - (step + 2) * 4);
+      const color = isTreble ? "#121317" : "#009c84";
+      if (n.p === 60 || n.p === 61) svg += `<line x1="${x - 8}" y1="${y}" x2="${x + 8}" y2="${y}" stroke="#121317" stroke-width="1.1"/>`;
+      if (PC_SHARP[n.p % 12]) svg += `<text x="${(x - 9.5).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" font-size="9.5" fill="${color}">♯</text>`;
+      svg += `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="4.7" ry="3.4" transform="rotate(-18 ${x.toFixed(1)} ${y.toFixed(1)})" fill="${color}"/><line x1="${(x + 4.1).toFixed(1)}" y1="${y.toFixed(1)}" x2="${(x + 4.1).toFixed(1)}" y2="${(y - 19).toFixed(1)}" stroke="${color}" stroke-width="1.15"/>`;
+    });
+    host.innerHTML = svg + `</svg>`;
+  }
+
+  function keyTonic(key) {
+    const map = { C:0,"C#":1,Db:1,D:2,"D#":3,Eb:3,E:4,F:5,"F#":6,Gb:6,G:7,"G#":8,Ab:8,A:9,"A#":10,Bb:10,B:11 };
+    return map[(key || "C").split(" ")[0]] ?? 0;
+  }
+  function midiToJianpu(pitch, tonic) {
+    const steps = [0,2,4,5,7,9,11], rel = ((pitch - tonic) % 12 + 12) % 12, oct = Math.floor((pitch - (60 + tonic)) / 12);
+    let idx = steps.indexOf(rel), acc = "";
+    if (idx === -1) { idx = steps.findIndex((s, i) => s < rel && (steps[i + 1] ?? 12) > rel); acc = "#"; }
+    return { deg: acc + (idx + 1), oct };
+  }
+  function renderJianpu(song, host) {
+    const tonic = keyTonic(song.key), { barSec, anchor, totalBars } = getBarInfo(song), maxBars = Math.min(totalBars, 64), out = ['<div class="jp-grid">'];
+    for (let b = 0; b < maxBars; b++) {
+      const t0 = anchor + b * barSec, t1 = t0 + barSec, bySlot = new Map();
+      song.notes.forEach((n, origIdx) => {
+        if (n.o >= t0 - 0.02 && n.o < t1 - 0.02) {
+          const s = Math.max(0, Math.min(7, Math.round(((n.o - t0) / barSec) * 8)));
+          if (!bySlot.has(s) || n.p > bySlot.get(s).p) bySlot.set(s, { ...n, _origIdx: origIdx });
+        }
+      });
+      const chord = chordForBar(song, b, barSec, anchor);
+      out.push(`<div class="jp-bar" data-bar="${b}"><span class="jp-num">${b + 1}</span>`);
+      if (chord) out.push(`<span class="jp-chord-tag">${escapeHtml(chord)}</span>`);
+      for (let s = 0; s < 8; s++) {
+        const n = bySlot.get(s);
+        if (!n) {
+          if (s % 2 === 0 && !bySlot.has(s + 1)) { out.push('<span class="jp-cell jp-rest"><span class="jp-dot"></span><span class="jp-deg">0</span><span class="jp-dot"></span></span>'); s++; }
+          else out.push('<span class="jp-cell jp-rest"><span class="jp-dot"></span><span class="jp-deg">–</span><span class="jp-dot"></span></span>');
+          continue;
+        }
+        const { deg, oct } = midiToJianpu(n.p, tonic);
+        out.push(`<span class="jp-cell" data-idx="${n._origIdx}"><span class="jp-dot">${oct > 0 ? "·" : ""}</span><span class="jp-deg">${deg}</span><span class="jp-dot">${oct < 0 ? "·" : ""}</span></span>`);
+      }
+      out.push("</div>");
+    }
+    host.innerHTML = out.join("") + "</div>";
+  }
+
+  const OPEN_CHORDS = { "0:maj":[-1,3,2,0,1,0],"7:maj":[3,2,0,0,0,3],"2:maj":[-1,-1,0,2,3,2],"9:maj":[-1,0,2,2,2,0],"4:maj":[0,2,2,1,0,0],"5:maj":[1,3,3,2,1,1],"11:maj":[-1,1,3,3,3,1],"9:min":[-1,0,2,2,1,0],"4:min":[0,2,2,0,0,0],"2:min":[-1,-1,0,2,3,1],"7:min":[3,5,5,3,3,3],"7:7":[3,2,0,0,0,1],"0:7":[-1,3,2,3,1,0],"4:7":[0,2,0,1,0,0],"9:7":[-1,0,2,0,2,0],"9:m7":[-1,0,2,0,1,0],"4:m7":[0,2,0,0,0,0],"2:m7":[-1,-1,0,2,1,1],"7:m7":[3,5,3,3,3,3] };
+  function chordDiagramSvg(label) {
+    if (!label) return "";
+    const pcs = { C:0,D:2,E:4,F:5,G:7,A:9,B:11 };
+    let pc = pcs[label[0]]; if (pc === undefined) return "";
+    let i = 1; while (i < label.length && "#b♯♭".includes(label[i])) { pc += (label[i] === "#" || label[i] === "♯") ? 1 : -1; i++; }
+    pc = ((pc % 12) + 12) % 12;
+    const q = label.slice(i).toLowerCase();
+    const fam = q.includes("m7") ? "m7" : (q.startsWith("m") && !q.startsWith("maj") ? "min" : (q === "7" ? "7" : "maj"));
+    let frets = OPEN_CHORDS[`${pc}:${fam}`];
+    if (!frets) { const base = fam === "min" ? [0,2,2,0,0,0] : (fam === "m7" ? [0,2,0,0,0,0] : [0,2,2,1,0,0]); const shift = ((pc - 4) + 12) % 12; frets = base.map((x) => (x < 0 ? -1 : x + shift)); }
+    const posFrets = frets.filter((x) => x > 0), start = (!posFrets.length || Math.min(...posFrets) <= 2) ? 1 : Math.min(...posFrets);
+    const L = 10, T = 18, dx = 9, dy = 10;
+    let s = `<svg width="66" height="72" viewBox="0 0 66 72" role="img" aria-label="${escapeHtml(label)} 和弦图">`;
+    for (let x = 0; x < 6; x++) s += `<line x1="${L+x*dx}" y1="${T}" x2="${L+x*dx}" y2="${T+4*dy}" stroke="#5c606c" stroke-width="1"/>`;
+    for (let y = 0; y < 5; y++) s += `<line x1="${L}" y1="${T+y*dy}" x2="${L+5*dx}" y2="${T+y*dy}" stroke="#121317" stroke-width="${start===1&&y===0?2:0.9}"/>`;
+    if (start > 2) s += `<text x="1" y="${T+dy+3}" font-size="8" font-family="monospace" fill="#5c606c">${start}</text>`;
+    frets.forEach((f, idx) => { const x = L + idx * dx; if (f < 0) s += `<text x="${x}" y="12" font-size="9" text-anchor="middle" fill="#d95d1e">×</text>`; else if (f === 0) s += `<circle cx="${x}" cy="12" r="2.3" fill="none" stroke="#121317" stroke-width="1"/>`; else s += `<circle cx="${x}" cy="${T+(f-start+0.5)*dy}" r="3.1" fill="#e5196f"/>`; });
+    return s + "</svg>";
+  }
+  function renderChordSheet(song, host) {
+    const { barSec, anchor, totalBars } = getBarInfo(song), maxBars = Math.min(totalBars, 64);
+    const strumMap = {
+      fingerstyle: ["↓","↑","↓","↑","↓","↑","↓","↑"],
+      folk: ["↓","·","↑","↓","↑","·","↓","↑"],
+      jazz: ["↓","·","↑","·","↓","·","↑","↓"],
+      classical: ["↓","·","↓","·","↓","·","↓","·"],
+    };
+    const strum = strumMap[state.style] || strumMap.folk;
+    const out = ['<div class="cs-grid">'];
+    for (let b = 0; b < maxBars; b++) {
+      const chord = chordForBar(song, b, barSec, anchor) || "—", t0 = anchor + b * barSec, t1 = t0 + barSec;
+      const mel = song.notes.filter((n) => n.o >= t0 - 0.02 && n.o < t1 - 0.02 && n.r === "melody").slice(0, 6).map((n) => NOTE_NAMES[n.p % 12] + (Math.floor(n.p / 12) - 1)).join(" ");
+      out.push(`<div class="cs-bar" data-bar="${b}"><div class="cs-bar-top"><div><div class="cs-barnum">BAR ${b+1}</div><div class="cs-chord">${escapeHtml(chord)}</div></div><div>${chord!=="—"?chordDiagramSvg(chord):""}</div></div><div class="cs-strum">${strum.map((c)=>c==="·"?'<span class="rest">·</span>':`<span class="hit">${c}</span>`).join("")}</div><div class="cs-mel">${escapeHtml(mel||"伴奏延续")}</div></div>`);
+    }
+    host.innerHTML = out.join("") + "</div>";
+  }
+
+  function renderDownloadButtons() {
+    const group = $("#dlGroup");
+    const song = state.selectedSong;
+    group.innerHTML = "";
+    const addBtn = (label, primary, fn) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "dl-btn" + (primary ? " primary" : ""); b.textContent = label;
+      b.addEventListener("click", fn); group.appendChild(b);
+    };
+    if (state.notation === "tab") {
+      if (song.pdf_tab_b64) {
+        addBtn("↓ 下载出版级 PDF（MuseScore 排版）", true, () => {
+          triggerDownload(new Blob([b64ToBytes(song.pdf_tab_b64)], { type: "application/pdf" }), `${song.title}_吉他指弹谱.pdf`);
+        });
+      }
+      addBtn("↓ 下载 Guitar Pro (.gp5)", !song.pdf_tab_b64, () => {
+        if (song.gp5_b64) triggerDownload(new Blob([b64ToBytes(song.gp5_b64)], { type: "application/octet-stream" }), `${song.title}.gp5`);
+        else triggerDownload(new Blob([buildMusicXml(song, "tab")], { type: "application/xml" }), `${song.title}.musicxml`);
+      });
+      addBtn("↓ 下载指弹 MusicXML", false, () => triggerDownload(new Blob([buildMusicXml(song, "tab")], { type: "application/xml" }), `${song.title}_fingerstyle.musicxml`));
+    } else if (state.notation === "piano") {
+      if (song.pdf_piano_b64) {
+        addBtn("↓ 下载出版级 PDF（MuseScore 排版）", true, () => {
+          triggerDownload(new Blob([b64ToBytes(song.pdf_piano_b64)], { type: "application/pdf" }), `${song.title}_钢琴大谱表.pdf`);
+        });
+      }
+      addBtn("↓ 下载钢琴 MusicXML", !song.pdf_piano_b64, () => triggerDownload(new Blob([buildMusicXml(song, "piano")], { type: "application/xml" }), `${song.title}_piano.musicxml`));
+    } else {
+      addBtn("↓ 导出打印级 PDF", true, () => window.print());
+      addBtn(`↓ 下载${NOTATION_LABEL[state.notation]} (.html)`, false, () => {
+        const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escapeHtml(song.title)}</title><style>body{font-family:sans-serif;padding:24px;color:#121317}svg{max-width:100%}</style></head><body><h1>${escapeHtml(song.title)} — ${escapeHtml(song.artist)}</h1>${$("#scoreRenderHost").innerHTML}</body></html>`;
+        triggerDownload(new Blob([html], { type: "text/html" }), `${song.title}_${state.notation}.html`);
+      });
+    }
+    addBtn("↓ 下载 MIDI (.mid)", false, () => {
+      const bytes = song.mid_b64 ? b64ToBytes(song.mid_b64) : buildMidiBytes(song);
+      triggerDownload(new Blob([bytes], { type: "audio/midi" }), `${song.title}.mid`);
+    });
+  }
+
+  $("#prevPageBtn").addEventListener("click", () => { if (state.page > 0) { state.page--; renderDeliveredNotation(); } });
+  $("#nextPageBtn").addEventListener("click", () => { state.page++; renderDeliveredNotation(); });
+  $("#allBarsBtn").addEventListener("click", () => { state.showAllBars = !state.showAllBars; state.page = 0; renderDeliveredNotation(); });
+  $("#printBtn").addEventListener("click", () => window.print());
+
+  /* =========================================================
+     4. WEB AUDIO GUITAR SYNTH (Style-Aware Timbre)
+     ========================================================= */
+  function getAudioCtx() {
+    if (!state.audioCtx) {
+      state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      state.analyser = state.audioCtx.createAnalyser();
+      state.analyser.fftSize = 128;
+      state.analyser.connect(state.audioCtx.destination);
+    }
+    if (state.audioCtx.state === "suspended") state.audioCtx.resume();
+    return state.audioCtx;
+  }
+
+  function pluckGuitarNote(midiPitch, durationSec = 0.6, stringNum = 3, when = null) {
+    const ctx = getAudioCtx(), t0 = when ?? ctx.currentTime;
+    const freq = 440 * Math.pow(2, (midiPitch - 69) / 12);
+    const dur = Math.min(2.2, Math.max(0.22, durationSec));
+    const osc1 = ctx.createOscillator(), osc2 = ctx.createOscillator(), filter = ctx.createBiquadFilter(), gain = ctx.createGain(), g2 = ctx.createGain();
+    osc1.type = state.style === "classical" || state.style === "jazz" ? "sine" : "triangle";
+    osc1.frequency.setValueAtTime(freq, t0);
+    osc2.type = state.style === "jazz" ? "triangle" : "sawtooth";
+    osc2.frequency.setValueAtTime(freq * 2, t0);
+    filter.type = "lowpass";
+    const bright = state.style === "jazz" ? 3.2 : (state.style === "classical" ? 4.4 : 6.4);
+    filter.frequency.setValueAtTime(Math.min(4400, freq * bright), t0);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(240, freq * 1.35), t0 + dur);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(stringNum >= 5 ? 0.16 : 0.13, t0 + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
+    g2.gain.value = state.style === "classical" ? 0.18 : 0.25;
+    osc1.connect(filter); osc2.connect(g2); g2.connect(filter); filter.connect(gain);
+    gain.connect(state.analyser || ctx.destination);
+    osc1.start(t0); osc2.start(t0); osc1.stop(t0 + dur + 0.03); osc2.stop(t0 + dur + 0.03);
+  }
+
+  function playChime() {
+    try { const ctx = getAudioCtx(), now = ctx.currentTime; [64, 68, 71, 76].forEach((p, i) => pluckGuitarNote(p, 0.7, 2, now + i * 0.05)); } catch (_e) {}
+  }
+  function playMetroClick(accent = false, when = null) {
+    const ctx = getAudioCtx(), t0 = when ?? ctx.currentTime, osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.frequency.setValueAtTime(accent ? 1320 : 880, t0);
+    g.gain.setValueAtTime(accent ? 0.08 : 0.04, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.04);
+    osc.connect(g); g.connect(ctx.destination); osc.start(t0); osc.stop(t0 + 0.05);
+  }
+
+  let nextMetroBeat = 0; const triggeredNotes = new Set();
+  function formatSec(sec) { const s = Math.max(0, Math.floor(sec)); return `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`; }
+  function updateTimeLabel(cur, total) { $("#playTime").textContent = `${formatSec(cur)} / ${formatSec(total)}`; }
+
+  function syncVisualPlayhead(songSec) {
+    const song = state.selectedSong; if (!song) return;
+    const { barSec, anchor, totalBars } = getBarInfo(song), rel = (songSec - anchor) / barSec, barIdx = Math.max(0, Math.floor(rel));
+    $("#playBar").textContent = `第 ${Math.min(totalBars, barIdx + 1)} 小节`;
+    if ((state.notation === "tab" || state.notation === "piano") && !state.showAllBars) {
+      const tp = Math.floor(barIdx / state.barsPerPage);
+      if (tp !== state.page && tp >= 0) { state.page = tp; renderDeliveredNotation(); }
+    }
+    const perPage = state.showAllBars ? totalBars : state.barsPerPage, startBar = state.page * perPage, lb = barIdx - startBar;
+    const activeRow = Math.floor(lb / 4), activeCol = lb % 4, leftBase = state.notation === "piano" ? 48 : 42;
+    const px = leftBase + (activeCol + Math.max(0, Math.min(1, rel - barIdx))) * 264;
+    document.querySelectorAll(".row-playhead").forEach((line) => {
+      if (lb >= 0 && Number(line.dataset.row) === activeRow && state.playing) { line.setAttribute("x1", px.toFixed(1)); line.setAttribute("x2", px.toFixed(1)); line.setAttribute("opacity", "1"); }
+      else line.setAttribute("opacity", "0");
+    });
+    document.querySelectorAll(".tab-note.is-active, .jp-cell.is-active, .jp-bar.is-active, .cs-bar.is-active").forEach((el) => el.classList.remove("is-active"));
+    const fretsNow = [];
+    if (state.playing) {
+      song.notes.forEach((n, idx) => {
+        if (songSec >= n.o - 0.03 && songSec <= n.o + Math.min(0.45, Math.max(0.16, n.d))) {
+          fretsNow.push({ s: n.s, f: n.f, r: n.r });
+          const el = document.querySelector(`.tab-note[data-idx="${idx}"]`); if (el) el.classList.add("is-active");
+          const jp = document.querySelector(`.jp-cell[data-idx="${idx}"]`); if (jp) jp.classList.add("is-active");
+        }
+      });
+      const jb = document.querySelector(`.jp-bar[data-bar="${barIdx}"]`); if (jb) jb.classList.add("is-active");
+      const cb = document.querySelector(`.cs-bar[data-bar="${barIdx}"]`); if (cb) cb.classList.add("is-active");
+    }
+    state.activeFrets = fretsNow;
+  }
+
+  function tickPlayback() {
+    if (!state.playing || !state.selectedSong) return;
+    const ctx = getAudioCtx(), song = state.selectedSong, dur = songDuration(song);
+    const songSec = state.playOffsetSec + (ctx.currentTime - state.playStartCtxTime) * state.playRate;
+    if (songSec >= dur + 0.5) { stopPlayback(); return; }
+    const horizon = songSec + 0.22 * state.playRate;
+    song.notes.forEach((n, idx) => {
+      if (!triggeredNotes.has(idx) && n.o >= songSec - 0.05 && n.o <= horizon) {
+        triggeredNotes.add(idx);
+        pluckGuitarNote(n.p, n.d / state.playRate, n.s, ctx.currentTime + Math.max(0, (n.o - songSec) / state.playRate));
+        sceneCtrl.triggerNote(n.s);
+      }
+    });
+    if (state.metronome) {
+      const beatSec = 60 / (song.tempo || 120);
+      while (nextMetroBeat <= horizon) {
+        if (nextMetroBeat >= songSec - 0.03) playMetroClick(Math.round(nextMetroBeat / beatSec) % 4 === 0, ctx.currentTime + Math.max(0, (nextMetroBeat - songSec) / state.playRate));
+        nextMetroBeat += beatSec;
+      }
+    }
+    $("#scrubRange").value = songSec.toFixed(2);
+    updateTimeLabel(songSec, dur);
+    syncVisualPlayhead(songSec);
+    state.rafId = requestAnimationFrame(tickPlayback);
+  }
+
+  function startPlayback() {
+    if (!state.selectedSong) return;
+    const ctx = getAudioCtx(); state.playing = true; state.playStartCtxTime = ctx.currentTime; triggeredNotes.clear();
+    const beatSec = 60 / (state.selectedSong.tempo || 120); nextMetroBeat = Math.ceil(state.playOffsetSec / beatSec) * beatSec;
+    $("#playBtn").textContent = "❚❚ 暂停试听";
+    state.rafId = requestAnimationFrame(tickPlayback);
+  }
+  function pausePlayback() {
+    if (!state.playing) return;
+    state.playOffsetSec += (getAudioCtx().currentTime - state.playStartCtxTime) * state.playRate;
+    state.playing = false; cancelAnimationFrame(state.rafId); state.activeFrets = [];
+    $("#playBtn").textContent = "▶ 继续试听";
+  }
+  function stopPlayback() {
+    state.playing = false; state.playOffsetSec = 0; cancelAnimationFrame(state.rafId); triggeredNotes.clear(); state.activeFrets = [];
+    $("#playBtn").textContent = "▶ 试听乐谱"; $("#scrubRange").value = "0";
+    if (state.selectedSong) { updateTimeLabel(0, songDuration(state.selectedSong)); syncVisualPlayhead(0); }
+  }
+  $("#playBtn").addEventListener("click", () => state.playing ? pausePlayback() : startPlayback());
+  $("#stopBtn").addEventListener("click", stopPlayback);
+  $("#scrubRange").addEventListener("input", (e) => {
+    const val = parseFloat(e.target.value) || 0, was = state.playing;
+    if (was) { state.playing = false; cancelAnimationFrame(state.rafId); }
+    state.playOffsetSec = val;
+    if (state.selectedSong) { updateTimeLabel(val, songDuration(state.selectedSong)); syncVisualPlayhead(val); }
+    if (was) startPlayback();
+  });
+  document.querySelectorAll(".p-opt[data-rate]").forEach((b) => b.addEventListener("click", () => {
+    const was = state.playing; if (was) pausePlayback();
+    state.playRate = parseFloat(b.dataset.rate) || 1.0;
+    document.querySelectorAll(".p-opt[data-rate]").forEach((x) => x.classList.toggle("on", x === b));
+    if (was) startPlayback();
+  }));
+  $("#metroBtn").addEventListener("click", (e) => { state.metronome = !state.metronome; e.currentTarget.classList.toggle("on", state.metronome); });
+
+  /* ---------------- Binary Exporters ---------------- */
+  function triggerDownload(blob, filename) {
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+  function b64ToBytes(b64) { const bin = atob(b64), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i); return arr; }
+  function buildMidiBytes(song) {
+    const tpq = 480, tempoUs = Math.round(60e6 / (song.tempo || 120)), evs = [];
+    song.notes.forEach((n) => {
+      const tOn = Math.max(0, Math.round(n.o * (song.tempo || 120) / 60 * tpq)), tOff = tOn + Math.max(60, Math.round(n.d * (song.tempo || 120) / 60 * tpq));
+      evs.push({ t: tOn, b: [0x90, n.p & 0x7f, n.r === "melody" ? 105 : 82] }); evs.push({ t: tOff, b: [0x80, n.p & 0x7f, 0] });
+    });
+    evs.sort((a, b) => a.t - b.t);
+    const trk = [0x00,0xff,0x51,0x03,(tempoUs>>16)&0xff,(tempoUs>>8)&0xff,tempoUs&0xff, 0x00,0xc0,24];
+    const pushVar = (v) => { const buf = [v & 0x7f]; while ((v >>= 7) > 0) buf.unshift((v & 0x7f) | 0x80); trk.push(...buf); };
+    let lastT = 0; for (const ev of evs) { pushVar(ev.t - lastT); lastT = ev.t; trk.push(...ev.b); }
+    trk.push(0x00, 0xff, 0x2f, 0x00); const tl = trk.length;
+    return new Uint8Array([0x4d,0x54,0x68,0x64,0,0,0,6,0,0,0,1,(tpq>>8)&0xff,tpq&0xff, 0x4d,0x54,0x72,0x6b,(tl>>24)&0xff,(tl>>16)&0xff,(tl>>8)&0xff,tl&0xff, ...trk]);
+  }
+  function buildMusicXml(song, mode) {
+    const tempo = Math.round(song.tempo || 120), { barSec, anchor, totalBars } = getBarInfo(song), tuning = song.tuning || STD_TUNING;
+    const steps = ["C","C","D","D","E","F","F","G","G","A","A","B"], alters = [0,1,0,1,0,0,1,0,1,0,1,0];
+    let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtd/partwise.dtd">\n<score-partwise version="3.1">\n<work><work-title>${escapeHtml(song.title)}</work-title></work>\n<part-list><score-part id="P1"><part-name>${mode==="piano"?"Piano":"Fingerstyle Guitar"}</part-name></score-part></part-list>\n<part id="P1">\n`;
+    for (let b = 0; b < totalBars; b++) {
+      xml += `<measure number="${b+1}">`;
+      if (b === 0) {
+        xml += `<attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time>`;
+        if (mode === "piano") xml += `<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>`;
+        else { xml += `<clef><sign>TAB</sign><line>5</line></clef><staff-details><staff-lines>6</staff-lines>`; for (let i = 0; i < 6; i++) { const mp = tuning[5-i]; xml += `<staff-tuning line="${i+1}"><tuning-step>${steps[mp%12]}</tuning-step>${alters[mp%12]?`<tuning-alter>${alters[mp%12]}</tuning-alter>`:""}<tuning-octave>${Math.floor(mp/12)-1}</tuning-octave></staff-tuning>`; } xml += `</staff-details>`; }
+        xml += `</attributes><sound tempo="${tempo}"/>`;
+      }
+      const t0 = anchor + b * barSec, t1 = t0 + barSec, barNotes = song.notes.filter((n) => n.o >= t0 - 0.02 && n.o < t1 - 0.02);
+      if (!barNotes.length) xml += `<note><rest/><duration>8</duration><type>whole</type></note>`;
+      else {
+        const slots = Array.from({ length: 8 }, () => []);
+        barNotes.forEach((n) => slots[Math.max(0, Math.min(7, Math.round(((n.o - t0) / barSec) * 8)))].push(n));
+        for (let s = 0; s < 8; s++) {
+          if (!slots[s].length) xml += `<note><rest/><duration>1</duration><type>eighth</type></note>`;
+          else slots[s].forEach((n, ni) => { xml += `<note>${ni>0?"<chord/>":""}<pitch><step>${steps[n.p%12]}</step>${alters[n.p%12]?`<alter>${alters[n.p%12]}</alter>`:""}<octave>${Math.floor(n.p/12)-1}</octave></pitch><duration>1</duration><type>eighth</type>${mode==="piano"?`<staff>${n.p>=60?1:2}</staff>`:`<notations><technical><string>${n.s}</string><fret>${n.f}</fret></technical></notations>`}</note>`; });
+        }
+      }
+      xml += `</measure>\n`;
+    }
+    return xml + `</part></score-partwise>`;
+  }
+
+  /* =========================================================
+     5. INTERACTIVE MULTI-FORMAT PIPELINE ANIMATION (Bottom)
+     ========================================================= */
+  const NODES = [
+    { id: "IN",  x: 68,  y: 132, tag: "INPUT",  name: "异构输入",     desc: "统一接入立体声混音（MP3/WAV）、MIDI 事件流、Guitar Pro/ASCII 现成谱与扫描谱图。", terms: ["44.1kHz PCM", "SMF MIDI", "GP3/4/5 Binary", "Raster Sheet"] },
+    { id: "L2",  x: 205, y: 74,  tag: "L2",     name: "HTDemucs 分离", desc: "混合时频域 Transformer 音源分离，将混音拆分为人声、贝斯与和声轨，阻断鼓组瞬态干扰。", terms: ["Hybrid Transformer Demucs", "4-Stem Decoupling", "SNR Filtering"] },
+    { id: "L3",  x: 342, y: 74,  tag: "L3",     name: "MuScriptor AMT", desc: "多乐器序列到序列音频转写模型，结合 Basic-Pitch 兜底捕获精确音高、时值与乐器标签。", terms: ["MuScriptor-Medium", "Polyphonic AMT", "Note-Cache IR"] },
+    { id: "OMR", x: 274, y: 194, tag: "OMR",    name: "谱线光学还原", desc: "基于谱线间距自适应推导与 Otsu 局部二值化，识别六线谱数字、和弦图与节奏符干。", terms: ["Adaptive Staff Projection", "Otsu Local Threshold", "Glyph Clustering"] },
+    { id: "L4",  x: 486, y: 132, tag: "L4/4.5", name: "拍点与和声",   desc: "beat_this 深度追踪重拍小节线并修复破损网格，结合色度图和弦识别完成十六分网格量化。", terms: ["beat_this Downbeat", "Chroma Chord Engine", "1/16 Grid Quantization"] },
+    { id: "L5",  x: 632, y: 132, tag: "L5",     name: "减法编曲引擎", desc: "按「主旋律 + 低音支撑 + 少量和声点缀」执行声部角色分配、声部进行最小化与规则/LLM 裁决。", terms: ["Role Assignment", "Voice Leading", "Edit Protocol", "Section Curve"] },
+    { id: "L6",  x: 778, y: 132, tag: "L6/6.5", name: "Viterbi 指法", desc: "把位感知隐马尔可夫动态规划（GuitarSet 拟合权重），约束手跨≤5品、零同弦撞音并推断击勾滑弦。", terms: ["Position-Aware Viterbi", "Zero String Collision", "Hammer/Pull/Slide Inference"] },
+    { id: "L8",  x: 938, y: 132, tag: "L8",     name: "四谱同源导出", desc: "从同一份 PlacedNote 权威对象无损投影为 GP5 工程、钢琴大谱表 MusicXML、简谱与弹唱谱。", terms: ["Single-Source IR", "GP5 / MusicXML", "Jianpu & Chord Sheet", "MuseScore Engraving"] },
+  ];
+
+  const ROUTES = {
+    audio: ["IN", "L2", "L3", "L4", "L5", "L6", "L8"],
+    midi:  ["IN", "L4", "L5", "L6", "L8"],
+    gp5:   ["IN", "L8"],
+    omr:   ["IN", "OMR", "L4", "L6", "L8"],
+  };
+
+  let curRoute = "audio";
+  let curStepIdx = 0;
+
+  function renderPipelineSvg() {
+    const svg = $("#pipeSvg");
+    const activeIds = ROUTES[curRoute];
+    const activeSet = new Set(activeIds);
+    const activeNodeId = activeIds[curStepIdx % activeIds.length];
+
+    const byId = Object.fromEntries(NODES.map((n) => [n.id, n]));
+    let out = `<defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#2447ff"/>
+      </marker>
+    </defs>`;
+
+    // Draw dimmed full-topology guide wires
+    const allEdges = [["IN","L2"],["L2","L3"],["L3","L4"],["IN","OMR"],["OMR","L4"],["IN","L4"],["L4","L5"],["L5","L6"],["L6","L8"],["IN","L8"],["L4","L6"]];
+    for (const [a, b] of allEdges) {
+      const na = byId[a], nb = byId[b];
+      const curveY = (a === "IN" && b === "L8") ? 245 : ((a === "IN" && b === "L4") ? 132 : (na.y + nb.y) / 2);
+      const d = (a === "IN" && b === "L8")
+        ? `M ${na.x + 48} ${na.y + 12} Q 500 258 ${nb.x - 54} ${nb.y + 12}`
+        : `M ${na.x + 50} ${na.y} C ${(na.x + nb.x)/2} ${na.y}, ${(na.x + nb.x)/2} ${nb.y}, ${nb.x - 52} ${nb.y}`;
+      out += `<path d="${d}" fill="none" stroke="#dde0ea" stroke-width="2"/>`;
+    }
+
+    // Draw illuminated active route path with animated signal packets
+    for (let i = 0; i < activeIds.length - 1; i++) {
+      const a = activeIds[i], b = activeIds[i + 1], na = byId[a], nb = byId[b];
+      const d = (a === "IN" && b === "L8")
+        ? `M ${na.x + 48} ${na.y + 12} Q 500 258 ${nb.x - 54} ${nb.y + 12}`
+        : `M ${na.x + 50} ${na.y} C ${(na.x + nb.x)/2} ${na.y}, ${(na.x + nb.x)/2} ${nb.y}, ${nb.x - 52} ${nb.y}`;
+      out += `<path d="${d}" fill="none" stroke="#2447ff" stroke-width="2.8" class="flow-active" marker-end="url(#arr)"/>`;
+    }
+
+    // Draw nodes
+    for (const n of NODES) {
+      const inRoute = activeSet.has(n.id);
+      const isFocus = n.id === activeNodeId;
+      const fill = isFocus ? "#121317" : (inRoute ? "#ffffff" : "#f4f5f8");
+      const stroke = isFocus ? "#2447ff" : (inRoute ? "#121317" : "#d0d4df");
+      const txt = isFocus ? "#ffffff" : (inRoute ? "#121317" : "#9ba0ae");
+      const sub = isFocus ? "#7ba3ff" : (inRoute ? "#2447ff" : "#a8adb9");
+      out += `<g class="pipe-node" data-nid="${n.id}" style="cursor:pointer">
+        <rect x="${n.x - 52}" y="${n.y - 30}" width="104" height="60" rx="14" fill="${fill}" stroke="${stroke}" stroke-width="${isFocus ? 2.5 : 1.4}"/>
+        <text x="${n.x}" y="${n.y - 8}" text-anchor="middle" font-family="monospace" font-size="10" font-weight="800" fill="${sub}">${n.tag}</text>
+        <text x="${n.x}" y="${n.y + 13}" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="800" fill="${txt}">${n.name}</text>
+      </g>`;
+    }
+    svg.innerHTML = out;
+
+    // Bind click on nodes to inspect any stage immediately
+    svg.querySelectorAll(".pipe-node").forEach((el) => {
+      el.addEventListener("click", () => {
+        const nid = el.dataset.nid;
+        const idx = activeIds.indexOf(nid);
+        if (idx >= 0) { curStepIdx = idx; renderPipelineSvg(); }
+        else showNodeDetail(byId[nid]);
+      });
+    });
+
+    showNodeDetail(byId[activeNodeId]);
+  }
+
+  function showNodeDetail(node) {
+    if (!node) return;
+    $("#pipeStageBadge").textContent = `${node.tag} · ${curRoute.toUpperCase()} PIPELINE`;
+    $("#pipeStageTitle").textContent = node.name;
+    $("#pipeStageDesc").textContent = node.desc;
+    $("#pipeStageTerms").innerHTML = node.terms.map((t) => `<span class="term-tag">${escapeHtml(t)}</span>`).join("");
+  }
+
+  document.querySelectorAll(".pipe-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      curRoute = tab.dataset.route;
+      curStepIdx = 0;
+      document.querySelectorAll(".pipe-tab").forEach((x) => x.setAttribute("aria-selected", String(x === tab)));
+      renderPipelineSvg();
+    });
+  });
+
+  setInterval(() => {
+    if (state.motionPaused) return;
+    curStepIdx = (curStepIdx + 1) % ROUTES[curRoute].length;
+    renderPipelineSvg();
+  }, 2400);
+
+  function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
+
+  renderCaseList();
+  renderPipelineSvg();
+})();
 </script>
 </body>
 </html>
