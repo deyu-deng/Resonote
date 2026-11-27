@@ -65,6 +65,10 @@ def _params_from(query: str) -> dict:
         "no_separate": qs.get("no_separate", ["0"])[0].lower() in ("1", "true", "yes"),
         "amt": qs.get("amt", ["auto"])[0],
         "llm": qs.get("llm", ["0"])[0].lower() in ("1", "true", "yes"),
+        # which notation the client wants to view first (all four are written)
+        "notation": qs.get("notation", ["fingerstyle"])[0],
+        "strum": qs.get("strum", ["even"])[0],
+        "title": qs.get("title", [""])[0],
     }
 
 
@@ -148,6 +152,30 @@ def arrange_request(body: bytes, filename: str, params: dict) -> dict:
             except OSError:
                 pass
 
+    # All four notations are views of the SAME arrangement (res.placed +
+    # res.analysis), never a second transcription. Generating them here means
+    # a browser can offer piano / jianpu / chordsheet downloads from one upload.
+    # Failures are non-fatal: the classic GP5/MIDI/WAV artifacts still return.
+    notation_urls = {}
+    try:
+        import scores
+        specs = {
+            "piano": ("out.piano.musicxml", ".musicxml"),
+            "jianpu": ("out.jianpu.html", ".html"),
+            "chordsheet": ("out.chordsheet.html", ".html"),
+        }
+        for name, (fname, _suffix) in specs.items():
+            kw = {}
+            if name == "chordsheet":
+                kw["strum_pattern"] = params.get("strum", "even")
+            path = scores.write(name, res.placed, os.path.join(out_dir, fname),
+                                tempo=float(res.tempo or 120.0),
+                                title=params.get("title") or "Resonote",
+                                analysis=getattr(res, "analysis", None), **kw)
+            notation_urls[f"{name}_url"] = f"/results/{rid}/{os.path.basename(path)}"
+    except Exception as exc:  # keep the core artifacts usable
+        notation_urls["notation_error"] = str(exc)
+
     return {
         "ok": True,
         "mode": mode,          # "arrange" (we invented it) vs "import" (we kept it)
@@ -169,10 +197,12 @@ def arrange_request(body: bytes, filename: str, params: dict) -> dict:
         "role_counts": res.role_counts,
         "note_count": len(res.placed),
         "judge_backend": "llm" if use_llm else "rules",
+        "notation": params.get("notation", "fingerstyle"),
         "gp5_url": f"/results/{rid}/out.gp5",
         "midi_url": f"/results/{rid}/out.mid",
         "wav_url": f"/results/{rid}/out.wav",
         "html_url": f"/results/{rid}/preview.html",
+        **notation_urls,
     }
 
 
@@ -216,6 +246,24 @@ class Handler(SimpleHTTPRequestHandler):
             self._handle_api_post()
             return
         self.send_error(405)
+
+    def do_OPTIONS(self):
+        """CORS preflight for the cross-origin upload workbench.
+
+        The static showcase (different host) sends X-Filename with POST, which
+        makes the browser send OPTIONS first. Without this the whole
+        static-site + API-server deployment fails before any request lands.
+        """
+        if self.path.startswith("/api/"):
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "X-Filename, Content-Type")
+            self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        else:
+            self.send_error(405)
 
     def _handle_api_get(self):
         parsed = urlparse(self.path)

@@ -91,6 +91,17 @@ $PY web_server.py --port 8000
 所以：**改源文件 → 跑生成脚本 → 发布 `output/showcase/`**。别直接编辑 `output/` 里的副本，
 下次生成会被覆盖。四种谱子里的简谱/弹唱谱是 `scores.py` 生成的，谱面内容是产物、不是源。
 
+页面里的 `00 / STUDIO` 是**上传工作台**（评委可上传自己的音频/现成谱、选风格与谱种）：
+静态页只负责界面，请求发到 `web_server.py`。部署形态：
+```bash
+# 国内服务器上跑后端（0.0.0.0 对外开放）
+$PY web_server.py --port 8000 --host 0.0.0.0
+# 静态站 output/showcase/ 扔到任意静态托管；页面“API 地址”填 https://服务器/api
+```
+`POST /api/arrange` 一次返回四种记谱法（gp5 + piano/jianpu/chordsheet）+ MIDI/WAV，
+`GET /api/demo` 用内置样例。已支持 CORS 预检，跨域可用。**图片上传仅作参考预览，
+不生成谱子**（项目无 OMR）。
+
 ---
 
 ## 2. 架构：9 层管线

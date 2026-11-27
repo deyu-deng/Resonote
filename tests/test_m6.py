@@ -110,6 +110,21 @@ class TestWebServerLogic:
         finally:
             _cleanup(payload)
 
+    def test_demo_returns_four_notations(self):
+        """One upload yields all four notation views of the same arrangement."""
+        payload = web_server.arrange_request(b"", "__demo__", {"style": "fingerstyle"})
+        try:
+            assert payload["ok"] is True
+            for key in ("piano_url", "jianpu_url", "chordsheet_url"):
+                assert key in payload, key
+                url = payload[key]
+                rid = url.split("/")[-2]
+                name = url.split("/")[-1]
+                assert os.path.exists(os.path.join(web_server.RESULTS_DIR, rid, name))
+            assert payload["notation"] in ("fingerstyle", "piano", "jianpu", "chordsheet")
+        finally:
+            _cleanup(payload)
+
     def test_bad_input_returns_error_not_crash(self):
         # a `.bin` with garbage should fail gracefully (ok=False + message)
         payload = web_server.arrange_request(b"not a real file", "x.bin",

@@ -21,6 +21,16 @@
 直接改 HTML 即可，不需要构建步骤。谱面 PNG/PDF/WAV/GP5 与简谱/弹唱谱 HTML 是
 管线生成的资产，不要手改 `output/` 里的副本。
 
+### 上传工作台的部署形态（静态站 + API 服务器分离）
+展示页 `showcase/index.html` 的 `00 / STUDIO` 区可上传音频/现成谱，选风格与谱种，
+一次拿到四种谱子。它是**纯静态页**，必须配一个跑着 `web_server.py` 的后端：
+- 后端起法：`python web_server.py --port 8000 --host 0.0.0.0`（国内服务器）。
+- 页面上「API 地址」填 `https://你的服务器/api`（会存 localStorage）；同源部署则留 `/api`。
+- `POST /api/arrange` 收裸文件字节 + `X-Filename` 头，返回 gp5/midi/wav +
+  piano/jianpu/chordsheet 四个 URL。`GET /api/demo` 用内置样例。已实现 `OPTIONS`
+  预检，跨域上传可用。
+- **图片只作参考预览，不生成谱子**（代码库无 OMR）；上传页明确提示了这一点。
+
 **风格约定**：瑞士网格（严格对齐、超大无衬线、硬边、细线）+ 多巴胺高饱和色块
 （品红 `#e5007d` / 电蓝 `#2b50ff` / 柠檬黄 `#ffd500` / 青绿 `#00c2a8` / 橙 `#ff5a1f`）。
 颜色只用在结构性锚点（数字块、章节 chip、选中态、色标），黑白是骨架。**禁止**渐变、圆角卡片、
