@@ -12,6 +12,13 @@
   --glass-brd: rgba(255,255,255,0.10);
   --text:      #ececf5;
   --muted:     #9aa0b4;
+  --font:      "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* 六线谱专用色。SVG 里直接引用这些变量，而它们此前根本没有定义：
+     --fg-dim / --surface 缺失时浏览器退回「黑字 + 白底」，
+     深色主题下就变成白底黑字 + 几乎看不见的弦线。 */
+  --fg-dim:    #aab1c6;                 /* 弦标字母 E A D G B e */
+  --surface:   #14141f;                 /* 谱面「纸」底色，跟随主题 */
+  --tab-line:  rgba(236,236,245,0.34);  /* 弦线：要比 --glass-brd 更实，否则印出来看不见 */
   --accent:    #7c5cff;
   --accent-2:  #22d3ee;
   --accent-3:  #ff6ad5;
@@ -28,6 +35,9 @@
   --glass-brd: rgba(20,20,60,0.10);
   --text:      #16161f;
   --muted:     #5b6075;
+  --fg-dim:    #454a5e;
+  --surface:   #ffffff;
+  --tab-line:  rgba(20,20,60,0.34);
   --accent:    #6a40ff;
   --accent-2:  #0891b2;
   --accent-3:  #db2777;
@@ -219,9 +229,18 @@ button, .btn {
    own fonts/layout, so embedding it is far cheaper than re-implementing the
    viewer here -- and it is the same file the "Tab preview" link opens. */
 .tab-frame {
-  width: 100%; height: 520px; border: 0; border-radius: 12px;
-  background: var(--surface, #fff);
+  width: 100%; border: 0; border-radius: 12px;
+  /* --surface 之前没定义，浏览器退回 #fff：深色主题下谱面是一整块白板。
+     定义在 :root 里（随主题切换），这里就不再需要 fallback。 */
+  background: var(--surface);
+  /* 高度交给内容决定。SVG 本身只有 ~220px 高，写死 520px 会在谱面下方
+     留出 300 多像素空白，看起来像渲染失败。 */
+  min-height: 0;
+  /* 窄屏下谱面不能缩到看不清，宁可横向滚动。 */
+  overflow-x: auto;
 }
+/* 让 SVG 撑满容器宽度并按 viewBox 等比缩放 */
+.tab-frame > svg { display: block; width: 100%; height: auto; }
 details.ascii { margin-top: .9rem; }
 details.ascii > summary {
   cursor: pointer; font-size: .82rem; color: var(--muted);
